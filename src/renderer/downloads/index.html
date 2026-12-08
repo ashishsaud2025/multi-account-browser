@@ -1,0 +1,228 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline' file:; script-src 'unsafe-inline' file:; font-src file:">
+<title>Downloads</title>
+<link rel="stylesheet" href="../shared/theme.css">
+<style>
+  /* The view is transparent and sized to its content by the main process (see layoutDownloads in index.js);
+     the padding leaves room for the card's shadow. */
+  html, body { background: transparent; overflow: hidden; user-select: none; }
+  #wrap { padding: 4px 12px 16px; }
+  #card { display: flex; flex-direction: column; overflow: hidden; border-color: color-mix(in srgb, var(--outline-variant) 60%, transparent); }
+
+  header { display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 12px 16px;
+    border-bottom: 1px solid color-mix(in srgb, var(--outline-variant) 40%, transparent); }
+  header .ttl { display: flex; align-items: center; gap: 8px; min-width: 0; }
+  header .ttl .ico { color: var(--primary); --s: 20px; }
+  header h1 { margin: 0; }
+  header .acts { display: flex; align-items: center; gap: 4px; }
+  #clear { padding: 4px 12px; }
+  #clear:disabled { opacity: .45; cursor: default; }
+
+  #list { display: flex; flex-direction: column; gap: 8px; padding: 12px; overflow-y: auto; max-height: calc(100vh - 130px); }
+  .empty { display: flex; flex-direction: column; align-items: center; gap: 8px; padding: 28px 16px; color: var(--on-surface-variant); text-align: center; }
+  .empty .ico { --s: 28px; color: var(--outline); }
+  .empty p { margin: 0; }
+
+  .dl { display: flex; flex-direction: column; gap: 8px; padding: 12px; border-radius: 16px;
+    background: var(--surface-low); border: 1px solid color-mix(in srgb, var(--outline-variant) 40%, transparent); }
+  .dl.active { background: color-mix(in srgb, var(--secondary-container) 40%, transparent); border-color: color-mix(in srgb, var(--primary) 25%, transparent); }
+  .top { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
+  .id { display: flex; align-items: center; gap: 12px; min-width: 0; }
+  .disc { flex: none; width: 36px; height: 36px; border-radius: 9999px; display: grid; place-items: center;
+    background: var(--surface-container); color: var(--primary); }
+  .disc[data-tint="secondary"] { color: var(--secondary); }
+  .disc[data-tint="warning"] { color: var(--warning); }
+  .dl.active .disc { background: var(--primary); color: var(--on-primary); }
+  .dl.bad .disc { background: var(--error-container); color: var(--on-error-container); }
+  .txt { min-width: 0; }
+  .txt h2, .txt p { margin: 0; }
+  .txt p { color: var(--on-surface-variant); }
+  .btns { flex: none; display: flex; align-items: center; gap: 4px; }
+  .btns .icon-btn:disabled { opacity: .4; cursor: default; }
+
+  .bar { width: 100%; height: 6px; border-radius: 9999px; background: color-mix(in srgb, var(--on-surface) 12%, var(--surface-container)); overflow: hidden; }
+  .bar > i { display: block; height: 100%; width: 0; border-radius: 9999px; background: var(--primary); transition: width 200ms linear; }
+  .bar.paused > i { background: var(--outline); }
+  .bar.unknown > i { width: 35%; animation: slide 1.2s ease-in-out infinite; }
+  @keyframes slide { 0% { transform: translateX(-100%); } 100% { transform: translateX(300%); } }
+  .foot { display: flex; align-items: center; justify-content: space-between; gap: 8px; color: var(--primary); }
+  @media (prefers-reduced-motion: reduce) { .bar > i { transition: none; } .bar.unknown > i { animation: none; width: 100%; opacity: .4; } }
+
+  footer { display: flex; align-items: center; justify-content: space-between; gap: 8px; padding: 8px 16px;
+    border-top: 1px solid color-mix(in srgb, var(--outline-variant) 40%, transparent);
+    background: color-mix(in srgb, var(--surface-low) 60%, transparent); color: var(--on-surface-variant); }
+</style>
+</head>
+<body>
+<div id="wrap">
+  <section id="card" class="card" role="dialog" aria-label="Downloads">
+    <header>
+      <div class="ttl"><span class="ico" data-icon="download"></span><h1 class="t-title">Downloads</h1></div>
+      <div class="acts">
+        <button id="clear" class="btn btn-quiet t-label-sm" type="button">Clear completed</button>
+        <button id="folder" class="icon-btn" type="button" title="Open downloads folder" aria-label="Open downloads folder"><span class="ico" data-icon="folder_open"></span></button>
+      </div>
+    </header>
+    <div id="list" role="list" aria-label="Downloads"></div>
+    <footer>
+      <span id="where" class="t-body-sm truncate"></span>
+      <span class="t-mono">Ctrl+J</span>
+    </footer>
+  </section>
+</div>
+
+<script src="../shared/icons.js"></script>
+<script src="../shared/format.js"></script>
+<script>
+  const $ = (id) => document.getElementById(id);
+  const list = $('list');
+  const cache = new Map(); // download id -> its element, so progress updates change text in place
+  let state = { items: [], active: 0, folder: '', ask: false };
+
+  function el(tag, cls, text) {
+    const e = document.createElement(tag);
+    if (cls) e.className = cls;
+    if (text != null) e.textContent = text;
+    return e;
+  }
+  function ico(name, size) {
+    const s = el('span', 'ico');
+    if (size) s.style.setProperty('--s', size + 'px');
+    s.appendChild(makeIcon(name));
+    return s;
+  }
+  function iconBtn(name, title, onClick, disabled) {
+    const b = el('button', 'icon-btn');
+    b.type = 'button';
+    b.title = title;
+    b.setAttribute('aria-label', title);
+    b.disabled = Boolean(disabled);
+    b.append(ico(name, 18));
+    b.onclick = (e) => { e.stopPropagation(); onClick(); };
+    return b;
+  }
+
+  const live = (it) => it.state === 'progressing' || it.state === 'interrupted';
+  const join = (parts) => parts.filter(Boolean).join(' · ');
+
+  function metaOf(it) {
+    const prog = fmt.progress(it.received, it.total);
+    if (it.state === 'progressing') {
+      return it.paused ? join(['Paused', prog]) : join([prog, fmt.speed(it.speed), it.eta != null ? fmt.eta(it.eta) : '']);
+    }
+    if (it.state === 'interrupted') return join(['Interrupted', prog]);
+    const when = fmt.ago(it.finishedAt);
+    if (it.state === 'completed') return join([it.missing ? 'File moved or deleted' : fmt.bytes(it.total || it.received), it.account, it.missing ? '' : when]);
+    return join([it.state === 'cancelled' ? 'Cancelled' : 'Failed', it.account, when]);
+  }
+
+  // Rebuild rows when controls or layout change; otherwise update text and progress.
+  const shapeOf = (it) => [it.state, it.paused, it.resumable, it.missing, it.name, it.account, it.percent === null].join('|');
+
+  function build(it) {
+    const row = el('article', 'dl' + (live(it) ? ' active' : '') + (it.state === 'failed' || it.state === 'cancelled' ? ' bad' : ''));
+    row.setAttribute('role', 'listitem');
+    row.dataset.shape = shapeOf(it);
+    const k = fmt.kind(it.name);
+
+    const disc = el('div', 'disc');
+    disc.dataset.tint = k.tint;
+    disc.append(ico(it.state === 'failed' || it.state === 'cancelled' ? 'error' : k.icon, 18));
+    const txt = el('div', 'txt');
+    const name = el('h2', 't-label-lg truncate', it.name);
+    name.title = it.name;
+    const meta = el('p', 't-mono truncate');
+    meta.dataset.role = 'meta';
+    txt.append(name, meta);
+    const id = el('div', 'id');
+    id.append(disc, txt);
+
+    const btns = el('div', 'btns');
+    const id_ = it.id;
+    if (live(it)) {
+      const resting = it.paused || it.state === 'interrupted';
+      btns.append(
+        iconBtn(resting ? 'play_arrow' : 'pause', resting ? 'Resume' : 'Pause', () => dlApi.pause(id_), it.state === 'interrupted' && !it.resumable),
+        iconBtn('close', 'Cancel download', () => dlApi.cancel(id_)),
+      );
+    } else if (it.state === 'completed') {
+      btns.append(iconBtn('folder', `Show ${it.name} in folder`, () => dlApi.show(id_), it.missing));
+    } else {
+      btns.append(iconBtn('refresh', 'Try again', () => dlApi.retry(id_)), iconBtn('close', 'Remove from list', () => dlApi.remove(id_)));
+    }
+    const top = el('div', 'top');
+    top.append(id, btns);
+    row.append(top);
+
+    if (live(it)) {
+      const bar = el('div', 'bar' + (it.percent === null ? ' unknown' : '') + (it.paused ? ' paused' : ''));
+      bar.setAttribute('role', 'progressbar');
+      bar.setAttribute('aria-valuemin', '0');
+      bar.setAttribute('aria-valuemax', '100');
+      bar.append(document.createElement('i'));
+      bar.dataset.role = 'bar';
+      const foot = el('div', 'foot');
+      foot.append(el('span', 't-label-sm', it.account), el('span', 't-mono'));
+      foot.lastChild.dataset.role = 'pct';
+      row.append(bar, foot);
+    }
+    return row;
+  }
+
+  function patch(row, it) {
+    row.querySelector('[data-role="meta"]').textContent = metaOf(it);
+    const bar = row.querySelector('[data-role="bar"]');
+    if (bar) {
+      if (it.percent !== null) { bar.firstChild.style.width = it.percent + '%'; bar.setAttribute('aria-valuenow', it.percent); }
+      row.querySelector('[data-role="pct"]').textContent = it.percent !== null ? it.percent + '%' : '';
+    }
+  }
+
+  function render() {
+    const items = state.items;
+    $('clear').disabled = !items.some((i) => !live(i));
+    $('where').textContent = state.ask ? 'Asks where to save each file' : `Saved to ${state.folder}`;
+
+    if (!items.length) {
+      cache.clear();
+      const e = el('div', 'empty');
+      e.append(ico('download'), el('p', 't-label-lg', 'No downloads yet'), el('p', 't-body-sm', 'Files you download will show up here.'));
+      list.replaceChildren(e);
+      return;
+    }
+    list.querySelectorAll('.empty').forEach((e) => e.remove());
+
+    const ids = new Set(items.map((i) => i.id));
+    cache.forEach((row, id) => { if (!ids.has(id)) { row.remove(); cache.delete(id); } });
+
+    items.forEach((it, index) => {
+      let row = cache.get(it.id);
+      if (!row || row.dataset.shape !== shapeOf(it)) {
+        const fresh = build(it);
+        if (row) row.replaceWith(fresh);
+        row = fresh;
+        cache.set(it.id, row);
+      }
+      patch(row, it);
+      if (list.children[index] !== row) list.insertBefore(row, list.children[index] || null);
+    });
+  }
+
+  function apply(s) { state = s; render(); }
+
+  $('clear').onclick = () => dlApi.clear();
+  $('folder').onclick = () => dlApi.openFolder();
+  document.addEventListener('keydown', (e) => { if (e.key === 'Escape') dlApi.hide(); });
+  setInterval(render, 30000); // "5m ago" becomes "6m ago"
+
+  // tell the main process how tall the card is, so the view is exactly that big
+  new ResizeObserver(() => dlApi.resize(Math.ceil($('wrap').getBoundingClientRect().height))).observe($('wrap'));
+
+  dlApi.onState(apply);
+  dlApi.get().then(apply);
+</script>
+</body>
+</html>

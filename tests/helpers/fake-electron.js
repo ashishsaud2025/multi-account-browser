@@ -26,6 +26,7 @@ function createFakeElectron() {
     close() { this.destroyed = true; }
     send(channel, payload) { this.sent.push([channel, payload]); }
     setZoomFactor(f) { this.zoom = f; }
+    downloadURL(url) { (this.downloaded ||= []).push(url); }
     reload() {}
     openDevTools() {}
     executeJavaScript(code) { this.scripts.push(code); return Promise.resolve(undefined); }
@@ -78,17 +79,52 @@ function createFakeElectron() {
     nativeTheme: { shouldUseDarkColors: false },
     screen: { getAllDisplays: () => [{ workArea: { x: 0, y: 0, width: 1920, height: 1080 } }] },
     ipcMain: { handle: (name, fn) => { handlers[name] = fn; } },
-    dialog: { showMessageBox: async (...a) => { log.dialogs.push(a); return { response: 0 }; }, showSaveDialog: async () => ({ canceled: true }) },
+    dialog: {
+      showMessageBox: async (...a) => { log.dialogs.push(a); return { response: 0 }; },
+      showSaveDialog: async () => ({ canceled: true }),
+      showOpenDialog: async () => (log.nextFolder ? { canceled: false, filePaths: [log.nextFolder] } : { canceled: true, filePaths: [] }),
+    },
     session: {
       fromPartition: (p) => {
-        if (!sessions.has(p)) sessions.set(p, { cleared: false, setPermissionRequestHandler() {}, setPermissionCheckHandler() {}, clearStorageData() { this.cleared = true; return Promise.resolve(); } });
+        if (!sessions.has(p)) {
+          sessions.set(p, {
+            cleared: false, listeners: {}, downloaded: [],
+            setPermissionRequestHandler() {}, setPermissionCheckHandler() {},
+            clearStorageData() { this.cleared = true; return Promise.resolve(); },
+            on(name, fn) { (this.listeners[name] ||= []).push(fn); },
+            downloadURL(url) { this.downloaded.push(url); },
+          });
+        }
         return sessions.get(p);
       },
     },
-    shell: { openExternal() {} },
+    shell: {
+      openExternal() {},
+      showItemInFolder: (p) => (log.shown ||= []).push(p),
+      openPath: async (p) => { (log.opened ||= []).push(p); return ''; },
+    },
     clipboard: { writeText() {} },
   };
   return { electron, log, handlers, sessions, userData };
 }
 
-module.exports = { createFakeElectron };
+// DownloadItem test double with controllable progress and completion.
+class FakeDownloadItem {
+  constructor({ filename = 'file.bin', url = 'https://example.com/file.bin', total = 1000 } = {}) {
+    this.filename = filename; this.url = url; this.total = total; this.received = 0;
+    this.savePath = ''; this.paused = false; this.resumable = true; this.listeners = {};
+  }
+  on(name, fn) { (this.listeners[name] ||= []).push(fn); }
+  once(name, fn) { this.on(name, fn); }
+  emit(name, ...a) { (this.listeners[name] || []).forEach((fn) => fn({}, ...a)); }
+  getFilename() { return this.filename; } getURL() { return this.url; }
+  getTotalBytes() { return this.total; } getReceivedBytes() { return this.received; }
+  setSavePath(p) { this.savePath = p; } getSavePath() { return this.savePath; }
+  isPaused() { return this.paused; } canResume() { return this.resumable; }
+  pause() { this.paused = true; } resume() { this.paused = false; }
+  cancel() { this.cancelled = true; this.emit('done', 'cancelled'); }
+  progress(received, state = 'progressing') { this.received = received; this.emit('updated', state); }
+  finish(state = 'completed') { if (state === 'completed') this.received = this.total; this.emit('done', state); }
+}
+
+module.exports = { createFakeElectron, FakeDownloadItem };

@@ -3,7 +3,8 @@
 //
 // ctx: { accounts, activeId, settings, hasTools, zoom, actions }
 // actions: switchTo, findAccount, focusAddress, navigate, chat, toggleSidebar, setZoom, openDevTools,
-//          newTab, closeTab, nextTab, prevTab, setHoverOpen, setCloseToTray, showWindow, quit
+//          newTab, closeTab, nextTab, prevTab, toggleDownloads, setAskDownload, chooseDownloadFolder,
+//          setHoverOpen, setCloseToTray, showWindow, quit
 const { label } = require('./util');
 
 function buildAppMenuTemplate(ctx) {
@@ -59,6 +60,7 @@ function buildAppMenuTemplate(ctx) {
       label: 'View',
       submenu: [
         { label: 'Toggle sidebar', accelerator: 'CmdOrCtrl+B', click: a.toggleSidebar },
+        { label: 'Downloads', accelerator: 'CmdOrCtrl+J', click: a.toggleDownloads },
         { type: 'separator' },
         { label: 'Zoom in', accelerator: 'CmdOrCtrl+=', click: () => a.setZoom(zoom + 0.1) },
         { label: 'Zoom out', accelerator: 'CmdOrCtrl+-', click: () => a.setZoom(zoom - 0.1) },
@@ -84,6 +86,13 @@ function buildAppMenuTemplate(ctx) {
           checked: settings.closeToTray,
           click: (item) => a.setCloseToTray(item.checked),
         },
+        {
+          label: 'Ask where to save each download',
+          type: 'checkbox',
+          checked: settings.askDownloadLocation,
+          click: (item) => a.setAskDownload(item.checked),
+        },
+        { label: 'Download folder…', click: a.chooseDownloadFolder },
         { type: 'separator' },
         { label: 'Quit', accelerator: 'CmdOrCtrl+Q', click: a.quit },
       ],

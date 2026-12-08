@@ -17,6 +17,11 @@ Not affiliated with, or endorsed by, any website you open with it.
   sidebar. `Ctrl+T` new tab, `Ctrl+W` close, `Ctrl+Tab` / `Ctrl+Shift+Tab` next and previous,
   middle-click closes. Links that open in a new tab open here, inside the same account. Tabs are
   remembered between runs and only load when you open them
+- Downloads with progress: a button in the tab strip shows the percentage while something
+  downloads, and `Ctrl+J` opens the list (speed, time left, pause, resume, cancel, try again,
+  show in folder). Files go straight to your Downloads folder and never overwrite an existing
+  file. The folder can be changed, or you can be asked each time (Settings menu). Finished
+  downloads are remembered between runs
 - Address bar (`Ctrl+L`), back, forward, reload, home
 - Find an account by name (`Ctrl+Shift+A`); `Ctrl+1` to `9` switch directly
 - Remembers window size and position; optional tray icon
@@ -74,6 +79,8 @@ src/
     config.js           constants, sidebar geometry, path helpers
     store.js            reads and writes accounts.json
     tabs.js             tab bookkeeping (open, close, cycle), no Electron needed
+    downloads.js        download manager: progress, pause, cancel, retry, history
+    files.js            safe file names and non-overwriting save paths
     urls.js             turns typed text into an address
     permissions.js      per-account camera, microphone and location rules
     chat.js             reads a whole conversation, formats text and Markdown
@@ -82,14 +89,16 @@ src/
   preload/            bridges between the pages and the main process
     sidebar.js
     tabs.js
+    downloads.js
     toast.js
   adapters/           optional per-site features
     index.js            registry and lookup by hostname
     claude/             one adapter: settings and the page script
   renderer/           the interface, one folder per page
-    shared/             theme.css (design tokens, fonts) and icons.js
+    shared/             theme.css (design tokens, fonts), icons.js, format.js (sizes, times)
     sidebar/            the floating account sidebar
     tabs/               the tab strip across the top
+    downloads/          the downloads list that opens under the strip
     start/              new-tab page for accounts without a start site
     error/              "can't reach this site" page
     toast/              small notification
@@ -117,6 +126,9 @@ resizes the view between full size and pill-only (see `src/main/config.js`).
 - Using this app does not change the terms of the websites you open. Follow each site's terms of
   service, including any rules about using more than one account.
 - Account data is stored in your user data folder, not in this project.
+- Downloads are saved as soon as they start, and a download that is still running when you quit
+  the app is lost. Clicking a finished download only shows it in its folder; the app never runs
+  downloaded files.
 
 ## Third-party material
 

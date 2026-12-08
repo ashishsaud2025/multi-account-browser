@@ -6,9 +6,10 @@ const {
 } = require('electron');
 const path = require('path');
 const fs = require('fs');
+const os = require('os');
 
 const {
-  APP_NAME, SIDEBAR_VIEW_W, HANDLE_COL_W, PILL_BOX_H, SLIDE_MS, TABBAR_H, MAX_TABS, DEFAULT_SETTINGS,
+  APP_NAME, SIDEBAR_VIEW_W, HANDLE_COL_W, PILL_BOX_H, SLIDE_MS, TABBAR_H, MAX_TABS, DL_VIEW_W, DEFAULT_SETTINGS,
   asset, renderer, preload,
 } = require('./config');
 const { newId, label, firstGrapheme, badgeColor } = require('./util');
@@ -19,8 +20,14 @@ const { adapterFor } = require('../adapters');
 const { createPermissions } = require('./permissions');
 const { readFullChat, asText, asMarkdown, lastReply, safeName } = require('./chat');
 const { buildAppMenuTemplate, buildTrayTemplate } = require('./menu');
+const { createDownloads } = require('./downloads');
 
-let win, sidebar, tabbar, toastView, tray;
+let win, sidebar, tabbar, toastView, downloadsView, tray;
+let downloads;               // the download manager, created once the app is ready
+let downloadsOpen = false;   // is the downloads list showing?
+let downloadsHeight = 240;   // height the list asked for
+let downloadsBlurAt = 0;     // when it last closed because it lost focus (see toggleDownloads)
+const downloadsHooked = new Set(); // account ids whose session already reports downloads
 let accounts = [];
 let activeId = null;
 let settings = { ...DEFAULT_SETTINGS };
@@ -107,6 +114,7 @@ function hideToast() {
 // Overlays that must stay above the page views. Re-adding a view moves it to the top.
 function raiseOverlays() {
   win.contentView.addChildView(sidebar);
+  if (downloadsOpen) win.contentView.addChildView(downloadsView);
 }
 
 // Keeps a tab's saved address and title in step with what its page shows.
@@ -126,6 +134,10 @@ function syncTab(tab, wc) {
 function ensureTabView(acc, tab) {
   if (tabViews.has(tab.id)) return tabViews.get(tab.id);
   setupSession(acc.id);
+  if (!downloadsHooked.has(acc.id)) {
+    downloadsHooked.add(acc.id);
+    downloads.attach(session.fromPartition(partitionOf(acc.id)), acc.id);
+  }
 
   const view = new WebContentsView({
     webPreferences: { partition: partitionOf(acc.id) }, // isolated cookies + storage
@@ -140,6 +152,11 @@ function ensureTabView(acc, tab) {
     try { proto = new URL(url).protocol; } catch { /* ignore */ }
     if (proto === 'mailto:' || proto === 'tel:') {
       shell.openExternal(url);
+      return { action: 'deny' };
+    }
+    if (proto === 'blob:') {
+      // a file the page built itself, opened in a new tab: download it instead
+      wc.downloadURL(url);
       return { action: 'deny' };
     }
     if (proto !== 'http:' && proto !== 'https:') return { action: 'deny' };
@@ -202,6 +219,7 @@ function layout() {
   // Pages sit under the tab strip; the sidebar floats over them
   const page = { x: 0, y: TABBAR_H, width: w, height: Math.max(0, h - TABBAR_H) };
   tabViews.forEach((v) => v.setBounds(page));
+  if (downloadsOpen) layoutDownloads();
 }
 
 function updateTitle() {
@@ -392,6 +410,85 @@ async function removeAccount(id) {
   save();
   showActive();
   pushState();
+}
+
+const downloadDir = () => settings.downloadDir || app.getPath('downloads');
+const tilde = (p) => { const home = os.homedir(); return p === home || p.startsWith(home + path.sep) ? '~' + p.slice(home.length) : p; };
+
+function stateForDownloads() {
+  return { ...downloads.snapshot(), folder: tilde(downloadDir()), ask: settings.askDownloadLocation, open: downloadsOpen };
+}
+
+// Send download state to the tab strip and list.
+function pushDownloads(snapshot) {
+  const state = snapshot ? { ...snapshot, folder: tilde(downloadDir()), ask: settings.askDownloadLocation, open: downloadsOpen } : stateForDownloads();
+  [tabbar, downloadsView].forEach((v) => {
+    if (v && !v.webContents.isDestroyed()) v.webContents.send('downloads-state', state);
+  });
+}
+
+// The list hangs under the strip at the right edge, as tall as its content (the page reports that)
+function layoutDownloads() {
+  const [w, h] = win.getContentSize();
+  const width = Math.min(DL_VIEW_W, Math.max(0, w - 8));
+  const height = Math.min(Math.max(downloadsHeight, 120), Math.max(160, h - TABBAR_H - 8));
+  downloadsView.setBounds({ x: Math.max(0, w - width), y: TABBAR_H - 6, width, height });
+}
+
+function showDownloads() {
+  downloadsOpen = true;
+  layoutDownloads();
+  win.contentView.addChildView(downloadsView);
+  pushDownloads();
+  downloadsView.webContents.focus(); // so that clicking elsewhere takes focus away and closes it
+}
+
+function hideDownloads({ refocus = false } = {}) {
+  if (!downloadsOpen) return;
+  downloadsOpen = false;
+  try { win.contentView.removeChildView(downloadsView); } catch { /* already gone */ }
+  pushDownloads();
+  if (refocus) activeWc()?.focus();
+}
+
+function toggleDownloads() {
+  if (downloadsOpen) return hideDownloads();
+  // Clicking the button while the list is open first takes focus away from the list, which closes it.
+  // Without this the same click would open it again straight away.
+  if (Date.now() - downloadsBlurAt < 250) return undefined;
+  return showDownloads();
+}
+
+function showInFolder(id) {
+  const file = downloads.pathOf(id);
+  if (file && fs.existsSync(file)) shell.showItemInFolder(file);
+  else toast('That file has been moved or deleted', 'warn');
+}
+
+async function openDownloadFolder() {
+  const dir = downloadDir();
+  try { fs.mkdirSync(dir, { recursive: true }); } catch { /* ignore */ }
+  const problem = await shell.openPath(dir); // empty text means it worked
+  if (problem) toast('Could not open the folder', 'warn');
+}
+
+async function chooseDownloadFolder() {
+  const { canceled, filePaths } = await dialog.showOpenDialog(win, {
+    title: 'Download folder',
+    defaultPath: downloadDir(),
+    properties: ['openDirectory', 'createDirectory'],
+  });
+  if (canceled || !filePaths[0]) return;
+  settings.downloadDir = filePaths[0];
+  save();
+  pushDownloads();
+  toast(`Downloads now go to ${tilde(filePaths[0])}`);
+}
+
+function setAskDownload(value) {
+  settings.askDownloadLocation = Boolean(value);
+  save();
+  pushDownloads();
 }
 
 // Insert after the supplied tab or append. An empty URL loads the account start page.
@@ -623,6 +720,9 @@ const menuActions = {
   toggleSidebar: () => setSidebarOpen(!settings.sidebarOpen),
   setZoom,
   openDevTools: () => activeWc()?.openDevTools({ mode: 'detach' }),
+  toggleDownloads,
+  setAskDownload,
+  chooseDownloadFolder,
   newTab,
   closeTab: () => closeTab(),
   nextTab: () => cycleTab(1),
@@ -658,6 +758,23 @@ ipcMain.handle('tabs:get', () => stateForTabbar());
 ipcMain.handle('tabs:new', () => newTab());
 ipcMain.handle('tabs:switch', (_e, tabId, opts) => switchTab(tabId, opts));
 ipcMain.handle('tabs:close', (_e, tabId) => closeTab(tabId));
+ipcMain.handle('downloads:get', () => stateForDownloads());
+ipcMain.handle('downloads:toggle', () => toggleDownloads());
+ipcMain.handle('downloads:hide', () => hideDownloads({ refocus: true }));
+ipcMain.handle('downloads:pause', (_e, id) => downloads.togglePause(String(id)));
+ipcMain.handle('downloads:cancel', (_e, id) => downloads.cancel(String(id)));
+ipcMain.handle('downloads:retry', (_e, id) => {
+  if (!downloads.retry(String(id))) toast('This one cannot be retried. Start it again from the website.', 'warn');
+});
+ipcMain.handle('downloads:remove', (_e, id) => downloads.remove(String(id)));
+ipcMain.handle('downloads:clear', () => downloads.clearFinished());
+ipcMain.handle('downloads:show', (_e, id) => showInFolder(String(id)));
+ipcMain.handle('downloads:folder', () => openDownloadFolder());
+ipcMain.handle('downloads:resize', (_e, height) => {
+  if (!Number.isFinite(height)) return;
+  downloadsHeight = Math.round(height);
+  if (downloadsOpen) layoutDownloads();
+});
 ipcMain.handle('sidebar:toggle', () => setSidebarOpen(!settings.sidebarOpen));
 ipcMain.handle('sidebar:set', (_e, open) => setSidebarOpen(Boolean(open), { focus: false }));
 ipcMain.handle('chat:action', (_e, action) => chatAction(action));
@@ -714,6 +831,21 @@ function createWindow() {
   win.contentView.addChildView(tabbar);
   tabbar.webContents.loadFile(renderer('tabs', 'index.html'));
 
+  downloadsView = new WebContentsView({
+    webPreferences: {
+      preload: preload('downloads.js'),
+      contextIsolation: true,
+      nodeIntegration: false,
+    },
+  });
+  downloadsView.setBackgroundColor('#00000000'); // transparent: only the card is visible
+  downloadsView.webContents.loadFile(renderer('downloads', 'index.html'));
+  downloadsView.webContents.on('blur', () => {
+    if (!downloadsOpen) return;
+    downloadsBlurAt = Date.now();
+    hideDownloads();
+  });
+
   const trackBounds = () => {
     if (!win.isMaximized() && !win.isMinimized() && !win.isFullScreen()) {
       settings.bounds = win.getNormalBounds();
@@ -756,6 +888,19 @@ if (!app.requestSingleInstanceLock()) {
 
   app.whenReady().then(() => {
     loadAll();
+    downloads = createDownloads({
+      dir: downloadDir,
+      ask: () => settings.askDownloadLocation,
+      accountName: (id) => accountById(id)?.name || '',
+      historyFile: path.join(app.getPath('userData'), 'downloads.json'),
+      onChange: pushDownloads,
+      onStart: (item) => toast(`Downloading ${item.name}`, 'info'),
+      onDone: (item) => {
+        if (item.state === 'completed') toast(`Downloaded ${item.name}`);
+        else if (item.state === 'failed') toast(`Download failed: ${item.name}`, 'warn');
+      },
+    });
+    downloads.load();
     createWindow();
     createTray();
     buildMenu();

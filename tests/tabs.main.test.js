@@ -13,7 +13,7 @@ Module._load = function (request, ...rest) {
 const tick = (ms = 0) => new Promise((r) => setTimeout(r, ms));
 const call = (name, ...args) => fake.handlers[name](null, ...args);
 const tabbar = () => fake.log.views[2];
-const pages = () => fake.log.views.slice(3);
+const pages = () => fake.log.views.slice(4);
 const visible = () => pages().filter((v) => v.visible && !v.webContents.destroyed); // closed pages stay in the log
 const tabsState = () => call('tabs:get');
 const lastPushed = () => tabbar().webContents.sent.filter((s) => s[0] === 'tabs-state').at(-1)[1];

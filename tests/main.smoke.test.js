@@ -18,7 +18,8 @@ const state = () => call('accounts:get');
 const sidebarView = () => fake.log.views[0];
 const toastView = () => fake.log.views[1];
 const tabbarView = () => fake.log.views[2];
-const pageViews = () => fake.log.views.slice(3); // one per tab that has been shown
+const downloadsView = () => fake.log.views[3];
+const pageViews = () => fake.log.views.slice(4); // one per tab that has been shown
 
 test.before(async () => {
   require('../src/main/index.js');
@@ -46,7 +47,7 @@ test('starts with one account on the start page, and builds the menu and tray', 
 test('every file the main process loads exists', () => {
   const win = fake.log.windows[0];
   assert.ok(fs.existsSync(win.opts.icon), 'window icon');
-  for (const v of [sidebarView(), toastView(), tabbarView()]) {
+  for (const v of [sidebarView(), toastView(), tabbarView(), downloadsView()]) {
     assert.ok(fs.existsSync(v.opts.webPreferences.preload), 'preload');
     const loaded = v.webContents.loaded[0][1];
     assert.ok(fs.existsSync(loaded), loaded);

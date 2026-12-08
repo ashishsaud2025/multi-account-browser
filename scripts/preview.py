@@ -35,7 +35,26 @@ TABBAR = {"account": {"id": "a1", "name": "Work", "emoji": "", "badge": "#1D4ED8
 STUB = ("window.api = { get: () => Promise.resolve(%s), onState(){}, onFocusSearch(){}, onFocusAddress(){}, "
         "switch(){}, add: async () => true, update(){}, remove(){}, reorder(){}, toggleSidebar(){}, "
         "setSidebar(){}, chat(){}, nav(){}, go(){}, tabNew(){}, tabSwitch(){}, tabClose(){} };") % json.dumps(STATE)
-TABS_STUB = ("window.tabsApi = { get: () => Promise.resolve(%s), onState(){}, switch(){}, new(){}, close(){}, toggleSidebar(){} };") % json.dumps(TABBAR)
+MB = 1048576
+NOW = "Date.now()"
+DOWNLOADS = {
+    "folder": "~/Downloads", "ask": False, "open": True, "active": 1, "percent": 62,
+    "items": [
+        {"id": "d1", "name": "design-system-spec.pdf", "state": "progressing", "paused": False, "resumable": False, "received": int(4.2 * MB), "total": int(6.8 * MB), "speed": int(1.4 * MB), "eta": 2, "percent": 62, "account": "Work", "finishedAt": 0, "missing": False},
+        {"id": "d2", "name": "Claude_Architecture.md", "state": "completed", "paused": False, "resumable": False, "received": 48 * 1024, "total": 48 * 1024, "speed": 0, "eta": None, "percent": 100, "account": "Work", "finishedAt": "NOW-5000", "missing": False},
+        {"id": "d3", "name": "q4-metrics-export.csv", "state": "completed", "paused": False, "resumable": False, "received": int(1.2 * MB), "total": int(1.2 * MB), "speed": 0, "eta": None, "percent": 100, "account": "Research", "finishedAt": "NOW-840000", "missing": False},
+        {"id": "d4", "name": "brand-assets-v2.zip", "state": "completed", "paused": False, "resumable": False, "received": int(18.4 * MB), "total": int(18.4 * MB), "speed": 0, "eta": None, "percent": 100, "account": "Mail", "finishedAt": "NOW-3600000", "missing": False},
+        {"id": "d5", "name": "old-report.docx", "state": "completed", "paused": False, "resumable": False, "received": 90000, "total": 90000, "speed": 0, "eta": None, "percent": 100, "account": "Work", "finishedAt": "NOW-90000000", "missing": True},
+        {"id": "d6", "name": "broken-download.iso", "state": "failed", "paused": False, "resumable": False, "received": 1000, "total": 5000, "speed": 0, "eta": None, "percent": 20, "account": "Work", "finishedAt": "NOW-60000", "missing": False},
+    ],
+}
+def dl_json(d):
+    import re
+    return re.sub(r'"(NOW-\d+)"', lambda m: "Date.now()-" + m.group(1)[4:], json.dumps(d))
+DL_STUB = ("window.dlApi = { get: () => Promise.resolve(%s), onState(){}, pause(){}, cancel(){}, retry(){}, remove(){}, show(){}, "
+           "clear(){}, openFolder(){}, resize(){}, hide(){} };") % dl_json(DOWNLOADS)
+TABS_STUB = ("window.tabsApi = { get: () => Promise.resolve(%s), onState(){}, switch(){}, new(){}, close(){}, toggleSidebar(){}, "
+             "getDownloads: () => Promise.resolve(__DL__), onDownloads(){}, toggleDownloads(){} };") % json.dumps(TABBAR)
 BACKDROP = {"light": "#F3F2FE", "dark": "#11131B"}  # what the page behind the transparent sidebar looks like
 
 with sync_playwright() as p:
@@ -67,14 +86,26 @@ with sync_playwright() as p:
         ctx.close()
 
         # tab strip: sidebar open (bar starts to the right of it) and collapsed
-        for label, opened in (("open", True), ("closed", False)):
+        for label, opened, dl in (("open", True, {"active": 0, "percent": None, "open": False}),
+                                  ("closed", False, {"active": 1, "percent": 62, "open": False}),
+                                  ("dlopen", False, {"active": 1, "percent": 62, "open": True})):
             ctx, page, problems = new_page(1000, 52)
-            page.add_init_script(TABS_STUB.replace('"open": true', '"open": %s' % str(opened).lower()))
+            page.add_init_script(TABS_STUB.replace('"open": true', '"open": %s' % str(opened).lower()).replace("__DL__", json.dumps(dl)))
             page.goto(PAGE("tabs"))
             page.wait_for_timeout(400)
             page.screenshot(path=OUT / f"tabs-{label}-{scheme}.png")
             print(f"{scheme:5} tabs ({label}): problems={problems}")
             ctx.close()
+
+        # downloads list (as tall as its content, like in the app)
+        ctx, page, problems = new_page(472, 700)
+        page.add_init_script(DL_STUB)
+        page.goto(PAGE("downloads"))
+        page.add_style_tag(content=f"html{{background:{BACKDROP[scheme]} !important}}")
+        page.wait_for_timeout(500)
+        page.screenshot(path=OUT / f"downloads-{scheme}.png")
+        print(f"{scheme:5} downloads: problems={problems}")
+        ctx.close()
 
         # collapsed pill (the view shrinks to 42x112 when collapsed)
         ctx, page, _ = new_page(42, 112)

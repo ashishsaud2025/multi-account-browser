@@ -68,6 +68,19 @@
   @keyframes spin { to { transform: rotate(360deg); } }
   @media (prefers-reduced-motion: reduce) { .spin { animation-duration: 2.4s; } }
 
+  /* downloads button: a quiet icon, the percentage while something downloads, a filled pill while the list is open */
+  .dlbtn {
+    flex: none; display: inline-flex; align-items: center; gap: 4px; height: 28px; padding: 0 10px;
+    border: 0; border-radius: 9999px; background: var(--surface-container); color: var(--on-surface);
+    transition: background var(--t-state) var(--ease-state), color var(--t-state) var(--ease-state);
+  }
+  .dlbtn:hover { background: var(--surface-high); }
+  .dlbtn .ico { --s: 18px; color: var(--on-surface-variant); }
+  .dlbtn.busy .ico, .dlbtn.busy span.n { color: var(--primary); }
+  .dlbtn.open { background: var(--primary); color: var(--on-primary); }
+  .dlbtn.open:hover { background: var(--primary-hover); }
+  .dlbtn.open .ico, .dlbtn.open span.n { color: var(--on-primary); }
+
   #add { flex: none; width: 28px; height: 28px; }
   #add:disabled { opacity: .4; cursor: default; }
 </style>
@@ -75,6 +88,9 @@
 <body>
 <header id="bar">
   <div id="strip" role="tablist" aria-label="Open tabs"></div>
+  <button id="dl" class="dlbtn t-label-sm" type="button" title="Downloads (Ctrl+J)" aria-label="Downloads" aria-haspopup="dialog" aria-expanded="false">
+    <span class="ico" id="dlIco"></span><span class="n t-mono" id="dlTxt"></span>
+  </button>
 </header>
 
 <script src="../shared/icons.js"></script>
@@ -177,8 +193,23 @@
     if (e.deltaY && !e.deltaX) { strip.scrollLeft += e.deltaY; e.preventDefault(); }
   }, { passive: false });
 
+  function applyDownloads(d) {
+    const busy = d.active > 0;
+    const btn = $('dl');
+    btn.classList.toggle('busy', busy);
+    btn.classList.toggle('open', Boolean(d.open));
+    btn.setAttribute('aria-expanded', String(Boolean(d.open)));
+    btn.setAttribute('aria-label', busy ? `Downloads, ${d.active} active` : 'Downloads');
+    $('dlIco').replaceChildren(makeIcon(busy ? 'downloading' : 'download'));
+    $('dlTxt').textContent = d.open ? 'Downloads' : busy ? (d.percent !== null ? d.percent + '%' : d.active > 1 ? String(d.active) : '') : '';
+    $('dlTxt').className = d.open ? 'n t-label-sm' : 'n t-mono';
+  }
+  $('dl').onclick = () => tabsApi.toggleDownloads();
+
   tabsApi.onState(apply);
   tabsApi.get().then(apply);
+  tabsApi.onDownloads(applyDownloads);
+  tabsApi.getDownloads().then(applyDownloads);
 </script>
 </body>
 </html>

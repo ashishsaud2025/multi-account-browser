@@ -20,6 +20,10 @@ module.exports = {
   TABBAR_H: 52,
   MAX_TABS: 30, // per account
 
+  // Downloads popover: 448px card + 12px of room for its shadow on each side.
+  // Keep in sync with src/renderer/downloads/index.html.
+  DL_VIEW_W: 472,
+
   // Defaults for new and older settings files.
   DEFAULT_SETTINGS: {
     bounds: null,
@@ -28,6 +32,8 @@ module.exports = {
     hoverOpen: true,
     closeToTray: true,
     trayHintShown: false,
+    askDownloadLocation: false, // false: save straight to the download folder
+    downloadDir: '',            // '' means the system Downloads folder
   },
 
   asset: (...parts) => path.join(ROOT, 'assets', ...parts),
