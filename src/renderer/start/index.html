@@ -1,0 +1,70 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline' file:; script-src 'unsafe-inline' file:; font-src file:">
+<title>New tab</title>
+<link rel="stylesheet" href="../shared/theme.css">
+<style>
+  main { min-height: 100%; display: flex; align-items: center; justify-content: center; padding: 24px 24px 24px 72px; }
+  article { width: 100%; max-width: 576px; padding: 32px; display: flex; flex-direction: column; gap: 24px; }
+  header { display: flex; flex-direction: column; gap: 12px; }
+  .titles { display: flex; flex-direction: column; gap: 4px; }
+  h1, p { margin: 0; }
+  h1 { overflow-wrap: anywhere; }
+  p.lead { max-width: 65ch; }
+  form { display: flex; align-items: center; gap: 8px; }
+  .search { position: relative; flex: 1; min-width: 0; display: flex; align-items: center; }
+  .search .lead-ico { position: absolute; left: 16px; display: flex; color: var(--on-surface-variant); pointer-events: none; }
+  .search input { padding: 12px 16px 12px 44px; font: 400 14px/20px "DM Sans", sans-serif; }
+  .go { padding: 12px 24px; flex: none; }
+  footer { display: flex; flex-wrap: wrap; align-items: center; gap: 12px 16px; padding-top: 12px; border-top: 1px solid color-mix(in srgb, var(--outline-variant) 40%, transparent); }
+  .hint { display: flex; align-items: center; gap: 4px; }
+  @media (max-width: 560px) { form { flex-direction: column; align-items: stretch; } .go { justify-content: center; } }
+</style>
+</head>
+<body>
+<main>
+  <article class="card">
+    <header>
+      <div class="chip t-label-sm"><span class="dot"></span><span>Isolated session</span></div>
+      <div class="titles">
+        <h1 id="title" class="t-display">New tab</h1>
+        <p class="lead t-body muted">This account keeps its own cookies, logins, and storage. Enter a website address or search the web to begin.</p>
+      </div>
+    </header>
+
+    <form id="f">
+      <label class="search">
+        <span class="sr" hidden>Website or search query</span>
+        <span class="lead-ico"><span class="ico" data-icon="search"></span></span>
+        <input id="q" class="field" placeholder="Search DuckDuckGo or enter website..." aria-label="Search or enter address" autofocus spellcheck="false" autocomplete="off">
+      </label>
+      <button type="submit" class="btn btn-primary t-label-lg go"><span>Open</span><span class="ico" data-icon="arrow_forward"></span></button>
+    </form>
+
+    <footer>
+      <div class="hint"><span class="kbd t-mono">Ctrl+B</span><span class="t-body-sm muted">Toggle sidebar</span></div>
+      <div class="hint"><span class="kbd t-mono">Ctrl+Shift+A</span><span class="t-body-sm muted">Find account</span></div>
+      <div class="hint"><span class="kbd t-mono">Ctrl+1..9</span><span class="t-body-sm muted">Quick switch</span></div>
+    </footer>
+  </article>
+</main>
+<script src="../shared/icons.js"></script>
+<script>
+  const name = new URLSearchParams(location.search).get('name');
+  if (name) document.getElementById('title').textContent = name;
+  document.getElementById('f').onsubmit = (e) => {
+    e.preventDefault();
+    const t = document.getElementById('q').value.trim();
+    if (!t) return;
+    const schemeLike = /^[a-z][a-z0-9+.-]*:(?!\d+([/?#]|$))/i.test(t);
+    const host = !/\s/.test(t) && !schemeLike && (/^localhost(:\d+)?([/?#]|$)/i.test(t) || /^[^\s/]+\.[^\s/]{2,}([/?#:]|$)/.test(t));
+    if (/^https?:\/\//i.test(t)) location.href = t;
+    else if (host) location.href = (/^localhost/i.test(t) ? 'http://' : 'https://') + t;
+    else location.href = 'https://duckduckgo.com/?q=' + encodeURIComponent(t);
+  };
+</script>
+</body>
+</html>

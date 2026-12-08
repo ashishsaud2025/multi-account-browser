@@ -1,0 +1,571 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline' file:; script-src 'unsafe-inline' file:; font-src file:">
+<title>Accounts</title>
+<link rel="stylesheet" href="../shared/theme.css">
+<style>
+  /* The page view is transparent: only the floating card and the pill handle are visible. */
+  html, body { background: transparent; overflow: hidden; user-select: none; }
+
+  /* Open: the view is 330px wide. Closed: main shrinks the view to just the handle column,
+     and the media query below keeps the handle in place. Layout: 12 margin + 276 card + 42 handle column. */
+  #shell {
+    position: absolute; top: 0; right: 0; bottom: 0; width: 330px;
+    display: flex; align-items: stretch; padding: 12px 0 12px 12px;
+    transition: transform var(--t-drawer) var(--ease-drawer);
+  }
+  html.closed #shell { transform: translateX(-288px); }
+  @media (max-width: 60px) {
+    #shell, html.closed #shell { transform: none !important; transition: none !important; }
+  }
+
+  #card {
+    flex: none; width: 276px; display: flex; flex-direction: column; justify-content: space-between;
+    overflow: hidden; background: var(--surface-lowest);
+    border: 1px solid color-mix(in srgb, var(--outline-variant) 40%, transparent);
+    border-radius: 24px; box-shadow: var(--shadow-card);
+  }
+
+  #head {
+    display: flex; flex-direction: column; gap: 12px; padding: 16px 16px 12px;
+    border-bottom: 1px solid color-mix(in srgb, var(--outline-variant) 40%, transparent);
+  }
+  .row1 { display: flex; align-items: center; justify-content: space-between; gap: 8px; min-height: 32px; }
+  .brand { display: flex; align-items: center; gap: 8px; }
+  .brand .dot { width: 10px; height: 10px; border-radius: 9999px; background: var(--primary); }
+  .brand h1 { margin: 0; }
+  .actions { display: flex; align-items: center; gap: 4px; }
+  .newchat { padding: 6px 12px; gap: 4px; }
+  .nav { display: flex; align-items: center; justify-content: space-between; gap: 4px; }
+  .nav .btns { display: flex; gap: 4px; }
+  .nav .kbd { padding: 4px 8px; }
+  .addr { position: relative; display: flex; align-items: center; }
+  .addr .lead { position: absolute; left: 12px; display: flex; color: var(--on-surface-variant); pointer-events: none; }
+  .addr input { padding: 8px 12px 8px 36px; }
+  #filterWrap input { font: 400 13px/18px "DM Sans", sans-serif; }
+
+  #list { flex: 1; overflow-y: auto; padding: 12px; display: flex; flex-direction: column; gap: 4px; }
+  .empty { margin: 8px; color: var(--on-surface-variant); }
+
+  .row {
+    position: relative; display: flex; align-items: center; gap: 12px;
+    padding: 8px 12px; border-radius: 16px; cursor: pointer;
+    background: var(--surface-lowest); border: 1px solid transparent;
+    transition: background var(--t-state) var(--ease-state), border-color var(--t-state) var(--ease-state);
+  }
+  .row:hover { background: var(--surface-container); border-color: color-mix(in srgb, var(--outline-variant) 40%, transparent); }
+  .row.active { background: color-mix(in srgb, var(--secondary-container) 60%, transparent); border-color: color-mix(in srgb, var(--primary) 30%, transparent); }
+  .row.dragging { opacity: .4; }
+  .row.drop-before { box-shadow: 0 -2px 0 var(--primary); }
+  .row.drop-after { box-shadow: 0 2px 0 var(--primary); }
+
+  .avatar {
+    flex: none; width: 36px; height: 36px; border-radius: 9999px;
+    display: grid; place-items: center; color: #fff;
+    font: 600 14px/20px "DM Sans", sans-serif;
+  }
+  .avatar.emoji { font-size: 18px; }
+  .meta { flex: 1; min-width: 0; }
+  .top { display: flex; align-items: center; justify-content: space-between; gap: 4px; }
+  .slot { position: relative; flex: none; min-width: 24px; height: 20px; display: flex; align-items: center; justify-content: flex-end; }
+  .sc { color: var(--on-surface-variant); transition: opacity var(--t-state); }
+  .row.active .sc { color: var(--primary); }
+  .pen {
+    position: absolute; right: -4px; top: 50%; transform: translateY(-50%);
+    width: 24px; height: 24px; opacity: 0; pointer-events: none;
+  }
+  .pen .ico { --s: 14px; }
+  .row:hover .sc, .row:focus-within .sc { opacity: 0; }
+  .row:hover .pen, .row:focus-within .pen { opacity: 1; pointer-events: auto; }
+
+  .edit-card {
+    display: flex; flex-direction: column; gap: 12px; padding: 12px; border-radius: 16px;
+    background: var(--surface-low); border: 1px solid color-mix(in srgb, var(--primary) 30%, transparent);
+  }
+  .edit-card header { display: flex; align-items: center; justify-content: space-between; gap: 8px; min-height: 28px; }
+  .edit-card h2 { margin: 0; }
+  .edit-card .fields { display: flex; flex-direction: column; gap: 8px; }
+  .lbl { display: flex; flex-direction: column; gap: 4px; min-width: 0; }
+  .lbl > span { color: var(--on-surface-variant); }
+  .edit-card .field { padding: 4px 12px; background: var(--surface-lowest); font: 400 13px/18px "DM Sans", sans-serif; }
+  .edit-card .field.mono { font: 500 12px/16px "IBM Plex Mono", ui-monospace, Consolas, monospace; padding: 6px 12px; }
+  .two { display: flex; gap: 8px; }
+  .two .emoji-wrap { width: 56px; flex: none; }
+  .two .emoji-wrap input { text-align: center; }
+  .swatches { display: flex; align-items: center; gap: 8px; padding-top: 4px; }
+  .swatch { width: 24px; height: 24px; padding: 0; border: 0; border-radius: 9999px; transition: transform var(--t-state) var(--ease-state); }
+  .swatch:hover { transform: scale(1.1); }
+  .swatch[aria-pressed="true"] { box-shadow: 0 0 0 2px var(--surface-low), 0 0 0 4px var(--on-surface); }
+  .edit-card footer { display: flex; align-items: center; justify-content: flex-end; gap: 8px; padding-top: 4px; }
+  .edit-card footer .btn { padding: 6px 12px; }
+  .edit-card footer .btn-primary { padding: 6px 16px; }
+
+  #foot {
+    display: flex; flex-direction: column; gap: 12px; padding: 8px 12px 12px;
+    border-top: 1px solid color-mix(in srgb, var(--outline-variant) 40%, transparent);
+    background: color-mix(in srgb, var(--surface-low) 60%, transparent);
+  }
+  #tools .cap { padding: 0 4px 4px; color: var(--on-surface-variant); }
+  .grid { display: grid; grid-template-columns: 1fr 1fr; gap: 4px; }
+  .tool {
+    display: flex; align-items: center; gap: 4px; padding: 8px 12px; border-radius: 9999px;
+    background: var(--surface-lowest); color: var(--on-surface);
+    border: 1px solid color-mix(in srgb, var(--outline-variant) 40%, transparent);
+    transition: background var(--t-state) var(--ease-state);
+  }
+  .tool:hover { background: var(--surface-container); }
+  .tool .ico { --s: 15px; color: var(--primary); }
+  #addBtn { width: 100%; padding: 8px 16px; }
+
+  #handleCol { display: flex; align-items: center; padding: 0 6px 0 8px; }
+  .handle {
+    display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 4px;
+    width: 28px; padding: 16px 0; border-radius: 9999px;
+    background: var(--surface-lowest); color: var(--on-surface-variant);
+    border: 1px solid color-mix(in srgb, var(--outline-variant) 60%, transparent);
+    box-shadow: var(--shadow-md);
+    transition: background var(--t-state) var(--ease-state), border-color var(--t-state) var(--ease-state), color var(--t-state) var(--ease-state);
+  }
+  .handle:hover { background: var(--secondary-container); border-color: color-mix(in srgb, var(--primary) 40%, transparent); color: var(--primary); }
+  .handle .grip-dot { width: 6px; height: 6px; border-radius: 9999px; background: var(--primary); }
+  .handle .grip-bar { width: 4px; height: 12px; border-radius: 9999px; background: var(--outline-variant); transition: background var(--t-state); }
+  .handle:hover .grip-bar { background: color-mix(in srgb, var(--primary) 50%, transparent); }
+</style>
+</head>
+<body>
+<div id="shell">
+  <div id="card">
+    <header id="head">
+      <div class="row1">
+        <div class="brand"><span class="dot"></span><h1 class="t-title">Accounts</h1></div>
+        <div class="actions" id="headActions">
+          <button class="icon-btn" id="findBtn" title="Find account (Ctrl+Shift+A)" aria-label="Find account"><span class="ico" data-icon="search"></span></button>
+          <button class="btn btn-tonal t-label-sm newchat" id="newChat" data-nav="new" title="New chat (Ctrl+N)" hidden>
+            <span class="ico" style="--s:16px" data-icon="add"></span><span>New chat</span>
+          </button>
+        </div>
+        <span class="chip t-label-sm" id="editChip" hidden>Editing</span>
+      </div>
+
+      <div class="nav">
+        <div class="btns">
+          <button class="icon-btn" data-nav="back" title="Back (Alt+Left)" aria-label="Back"><span class="ico" data-icon="arrow_back"></span></button>
+          <button class="icon-btn" data-nav="forward" title="Forward (Alt+Right)" aria-label="Forward"><span class="ico" data-icon="arrow_forward"></span></button>
+          <button class="icon-btn" data-nav="reload" title="Reload (Ctrl+R)" aria-label="Reload"><span class="ico" data-icon="refresh"></span></button>
+          <button class="icon-btn" data-nav="home" title="Account start page (Alt+Home)" aria-label="Account start page"><span class="ico" data-icon="home"></span></button>
+        </div>
+        <span class="kbd t-mono">Ctrl+L</span>
+      </div>
+
+      <label class="addr">
+        <span class="lead"><span class="ico" style="--s:16px" data-icon="language"></span></span>
+        <input id="address" class="field t-mono" placeholder="Search or enter address" aria-label="Address" spellcheck="false" autocomplete="off">
+      </label>
+
+      <label class="addr" id="filterWrap" hidden>
+        <span class="lead"><span class="ico" style="--s:16px" data-icon="search"></span></span>
+        <input id="search" class="field" placeholder="Filter accounts..." aria-label="Filter accounts" maxlength="40" autocomplete="off">
+      </label>
+    </header>
+
+    <div id="list" role="list" aria-label="Browser accounts"></div>
+
+    <footer id="foot">
+      <div id="tools" hidden>
+        <div class="cap t-label-sm">Chat tools</div>
+        <div class="grid">
+          <button class="tool t-label-sm" data-chat="copy-text"><span class="ico" data-icon="content_copy"></span><span>Copy chat</span></button>
+          <button class="tool t-label-sm" data-chat="copy-md"><span class="ico" data-icon="markdown"></span><span>Markdown</span></button>
+          <button class="tool t-label-sm" data-chat="copy-last"><span class="ico" data-icon="reply"></span><span>Last reply</span></button>
+          <button class="tool t-label-sm" data-chat="save-md"><span class="ico" data-icon="download"></span><span>Save file</span></button>
+        </div>
+      </div>
+      <div id="addArea"></div>
+    </footer>
+  </div>
+
+  <div id="handleCol">
+    <button class="handle" id="handle" aria-label="Collapse sidebar" title="Collapse sidebar (Ctrl+B)">
+      <span class="grip-dot" id="gripDot"></span>
+      <span class="ico" id="chev"></span>
+      <span class="grip-bar"></span>
+    </button>
+  </div>
+</div>
+
+<script src="../shared/icons.js"></script>
+<script>
+  const PALETTE = [
+    { name: 'Cobalt', hex: '#1D4ED8' },
+    { name: 'Sky', hex: '#006591' },
+    { name: 'Amber', hex: '#B45309' },
+    { name: 'Forest', hex: '#15803D' },
+    { name: 'Crimson', hex: '#BA1A1A' },
+  ];
+  const $ = (id) => document.getElementById(id);
+  const list = $('list');
+  const addArea = $('addArea');
+  const search = $('search');
+  const address = $('address');
+  const handle = $('handle');
+
+  let state = { accounts: [], activeId: null, open: true, hoverOpen: true, url: '', tools: false };
+  let editing = null;      // { id, name, color, emoji, url } while the edit card is open
+  let adding = false;
+  let query = '';
+  let lastKey = '';
+  let dragId = null;
+  let pendingFocus = null;
+  let openedByHover = false;
+  let hoverTimer = null;
+
+  function el(tag, cls, text) {
+    const e = document.createElement(tag);
+    if (cls) e.className = cls;
+    if (text != null) e.textContent = text;
+    return e;
+  }
+  function ico(name, size) {
+    const s = el('span', 'ico');
+    if (size) s.style.setProperty('--s', size + 'px');
+    s.appendChild(makeIcon(name));
+    return s;
+  }
+  function autoColor(id) {
+    let h = 0;
+    for (const c of id) h = (h * 31 + c.charCodeAt(0)) % 997;
+    return PALETTE[h % PALETTE.length].hex;
+  }
+  const colorOf = (acc) => acc.color || autoColor(acc.id);
+  function hostOf(u) {
+    try { return new URL(u).hostname.replace(/^www\./, '') || 'Start page'; } catch { return 'Start page'; }
+  }
+  const accountById = (id) => state.accounts.find((a) => a.id === id);
+
+  // Header and footer change a little while a card is open
+  function syncChrome() {
+    const busy = Boolean(editing) || adding;
+    $('editChip').hidden = !editing;
+    $('headActions').hidden = Boolean(editing);
+    $('tools').hidden = !(state.tools && !busy);
+    $('newChat').hidden = !state.tools;
+  }
+
+  function labelled(text, input, cls) {
+    const l = el('label', 'lbl' + (cls ? ' ' + cls : ''));
+    l.append(el('span', 't-label-sm', text), input);
+    return l;
+  }
+  function makeInput(value, placeholder, label, max, onInput, mono) {
+    const input = el('input', 'field' + (mono ? ' mono' : ''));
+    input.value = value;
+    input.maxLength = max;
+    input.placeholder = placeholder;
+    input.setAttribute('aria-label', label);
+    input.spellcheck = false;
+    input.autocomplete = 'off';
+    input.oninput = () => onInput(input.value);
+    return input;
+  }
+
+  function startEdit(acc) {
+    editing = { id: acc.id, name: acc.name, color: acc.color || '', emoji: acc.emoji || '', url: acc.url || '' };
+    showAddButton(); // restyled as the tonal button while a card is open
+    render(true);
+  }
+  function stopEdit() { editing = null; showAddButton(); render(true); }
+  function saveEdit() {
+    const e = editing;
+    editing = null;
+    api.update(e.id, { name: e.name, color: e.color, emoji: e.emoji, url: e.url });
+    showAddButton();
+    render(true);
+  }
+
+  function editCard() {
+    const card = el('article', 'edit-card');
+
+    const head = el('header');
+    head.append(el('h2', 't-label-lg', 'Edit profile'));
+    if (state.accounts.length > 1) {
+      const del = el('button', 'icon-btn sm btn-danger', null);
+      del.append(ico('delete', 16));
+      del.title = 'Remove account';
+      del.setAttribute('aria-label', 'Remove account');
+      del.onclick = () => { const id = editing.id; editing = null; showAddButton(); render(true); api.remove(id); };
+      head.append(del);
+    }
+
+    const nameIn = makeInput(editing.name, 'Account name', 'Account name', 40, (v) => { editing.name = v; });
+    const emojiIn = makeInput(editing.emoji, '🙂', 'Emoji', 12, (v) => { editing.emoji = v; });
+    const two = el('div', 'two');
+    two.append(labelled('Account name', nameIn, 'grow'), labelled('Emoji', emojiIn, 'emoji-wrap'));
+    two.firstChild.style.flex = '1';
+
+    const urlIn = makeInput(editing.url, 'example.com', 'Start page', 300, (v) => { editing.url = v; }, true);
+
+    const sw = el('div', 'swatches');
+    sw.setAttribute('role', 'group');
+    sw.setAttribute('aria-label', 'Account badge colour');
+    PALETTE.forEach((p) => {
+      const b = el('button', 'swatch');
+      b.type = 'button';
+      b.style.background = p.hex;
+      b.title = p.name;
+      b.setAttribute('aria-label', p.name);
+      b.setAttribute('aria-pressed', String(editing.color.toLowerCase() === p.hex.toLowerCase()));
+      b.onclick = () => {
+        const on = b.getAttribute('aria-pressed') === 'true';
+        sw.querySelectorAll('.swatch').forEach((s) => s.setAttribute('aria-pressed', 'false'));
+        editing.color = on ? '' : p.hex; // click the chosen colour again to go back to automatic
+        b.setAttribute('aria-pressed', String(!on));
+      };
+      sw.append(b);
+    });
+
+    const fields = el('div', 'fields');
+    fields.append(two, labelled('Start page', urlIn), labelled('Badge colour', sw));
+
+    const foot = el('footer');
+    const cancel = el('button', 'btn btn-quiet t-label-sm', 'Cancel');
+    cancel.type = 'button';
+    cancel.onclick = stopEdit;
+    const saveBtn = el('button', 'btn btn-primary t-label-sm', 'Save changes');
+    saveBtn.type = 'button';
+    saveBtn.onclick = saveEdit;
+    foot.append(cancel, saveBtn);
+
+    card.onkeydown = (e) => {
+      e.stopPropagation();
+      if (e.key === 'Enter' && e.target.tagName === 'INPUT') saveEdit();
+      if (e.key === 'Escape') stopEdit();
+    };
+    card.append(head, fields, foot);
+    pendingFocus = nameIn;
+    return card;
+  }
+
+  function clearDropMarks() {
+    list.querySelectorAll('.drop-before, .drop-after').forEach((r) => r.classList.remove('drop-before', 'drop-after'));
+  }
+
+  function accountRow(acc, index) {
+    const active = acc.id === state.activeId;
+    const row = el('div', 'row' + (active ? ' active' : ''));
+    row.tabIndex = 0;
+    row.setAttribute('role', 'listitem');
+    row.draggable = !query;
+
+    const avatar = el('div', 'avatar' + (acc.emoji ? ' emoji' : ''), acc.emoji || (acc.name.trim()[0] || '?').toUpperCase());
+    avatar.style.background = colorOf(acc);
+
+    const meta = el('div', 'meta');
+    const top = el('div', 'top');
+    top.append(el('h3', 't-label-lg truncate', acc.name));
+    top.firstChild.style.margin = '0';
+
+    const slot = el('div', 'slot');
+    if (index < 9) slot.append(el('span', 'sc t-mono', '^' + (index + 1)));
+    const pen = el('button', 'icon-btn sm pen');
+    pen.type = 'button';
+    pen.append(ico('edit', 14));
+    pen.title = 'Edit account';
+    pen.setAttribute('aria-label', `Edit ${acc.name}`);
+    pen.onclick = (e) => { e.stopPropagation(); startEdit(acc); };
+    slot.append(pen);
+    top.append(slot);
+
+    meta.append(top, el('p', 't-mono muted truncate', hostOf(acc.url)));
+    meta.lastChild.style.margin = '0';
+    row.append(avatar, meta);
+
+    row.onclick = () => api.switch(acc.id);
+    meta.ondblclick = (e) => { e.stopPropagation(); startEdit(acc); };
+    row.onkeydown = (e) => {
+      if (e.target !== row) return;
+      if (e.key === 'Enter') api.switch(acc.id);
+      if (e.key === 'F2') startEdit(acc);
+    };
+
+    // drag to reorder
+    row.addEventListener('dragstart', (e) => {
+      dragId = acc.id;
+      e.dataTransfer.effectAllowed = 'move';
+      e.dataTransfer.setData('text/plain', acc.id);
+      row.classList.add('dragging');
+    });
+    row.addEventListener('dragend', () => {
+      dragId = null;
+      row.classList.remove('dragging');
+      clearDropMarks();
+    });
+    row.addEventListener('dragover', (e) => {
+      if (!dragId || dragId === acc.id) return;
+      e.preventDefault();
+      const r = row.getBoundingClientRect();
+      clearDropMarks();
+      row.classList.add(e.clientY > r.top + r.height / 2 ? 'drop-after' : 'drop-before');
+    });
+    row.addEventListener('drop', (e) => {
+      if (!dragId || dragId === acc.id) return;
+      e.preventDefault();
+      const r = row.getBoundingClientRect();
+      const after = e.clientY > r.top + r.height / 2;
+      const ids = state.accounts.map((a) => a.id).filter((id) => id !== dragId);
+      let idx = ids.indexOf(acc.id);
+      if (after) idx += 1;
+      ids.splice(idx, 0, dragId);
+      clearDropMarks();
+      api.reorder(ids);
+    });
+    return row;
+  }
+
+  const matches = (acc, q) => !q || acc.name.toLowerCase().includes(q) || hostOf(acc.url).toLowerCase().includes(q);
+
+  function render(force) {
+    const key = JSON.stringify([state.accounts, state.activeId, query, editing && editing.id]);
+    if (!force && key === lastKey) return;
+    lastKey = key;
+
+    list.replaceChildren();
+    const q = query.trim().toLowerCase();
+    state.accounts.forEach((acc, i) => {
+      if (!matches(acc, q)) return;
+      list.append(editing && editing.id === acc.id ? editCard() : accountRow(acc, i));
+    });
+    if (!list.children.length) list.append(el('p', 'empty t-body-sm', `No account matches "${query.trim()}".`));
+
+    if (pendingFocus) {
+      pendingFocus.focus();
+      pendingFocus.select();
+      pendingFocus = null;
+    }
+  }
+
+  function openSearch() {
+    $('filterWrap').hidden = false;
+    search.focus();
+    search.select();
+  }
+  function closeSearch() {
+    query = '';
+    search.value = '';
+    $('filterWrap').hidden = true;
+    render();
+  }
+  $('findBtn').onclick = () => ($('filterWrap').hidden ? openSearch() : closeSearch());
+  search.oninput = () => { query = search.value; render(); };
+  search.onkeydown = (e) => {
+    e.stopPropagation();
+    if (e.key === 'Enter') {
+      const q = query.trim().toLowerCase();
+      const first = state.accounts.find((a) => matches(a, q));
+      if (first) { api.switch(first.id); closeSearch(); }
+    }
+    if (e.key === 'Escape') closeSearch();
+  };
+  api.onFocusSearch(openSearch);
+
+  address.onkeydown = (e) => {
+    e.stopPropagation();
+    if (e.key === 'Enter' && address.value.trim()) api.go(address.value);
+    if (e.key === 'Escape') { address.value = state.url || ''; address.blur(); }
+  };
+  address.onfocus = () => address.select();
+  api.onFocusAddress(() => { address.focus(); address.select(); });
+
+  function showAddButton() {
+    adding = false;
+    addArea.replaceChildren();
+    const btn = el('button', 'btn t-label-lg ' + (editing ? 'btn-tonal' : 'btn-primary'));
+    btn.id = 'addBtn';
+    btn.type = 'button';
+    btn.append(ico('person_add', 18), el('span', null, 'Add account'));
+    btn.onclick = showAddForm;
+    addArea.append(btn);
+    syncChrome();
+  }
+  function showAddForm() {
+    if (editing) { editing = null; render(true); }
+    adding = true;
+    addArea.replaceChildren();
+    let name = '';
+    let url = '';
+    const card = el('article', 'edit-card');
+    const head = el('header');
+    head.append(el('h2', 't-label-lg', 'New account'));
+
+    const nameIn = makeInput('', 'Account name', 'New account name', 40, (v) => { name = v; });
+    const urlIn = makeInput('', 'Website, e.g. example.com (optional)', 'Website', 300, (v) => { url = v; }, true);
+    const fields = el('div', 'fields');
+    fields.append(labelled('Account name', nameIn), labelled('Start page', urlIn));
+
+    const foot = el('footer');
+    const cancel = el('button', 'btn btn-quiet t-label-sm', 'Cancel');
+    cancel.type = 'button';
+    cancel.onclick = showAddButton;
+    const add = el('button', 'btn btn-primary t-label-sm', 'Add account');
+    add.type = 'button';
+    const submit = async () => {
+      const ok = await api.add(name, url);
+      if (ok) showAddButton(); else urlIn.focus();
+    };
+    add.onclick = submit;
+    foot.append(cancel, add);
+
+    card.onkeydown = (e) => {
+      e.stopPropagation();
+      if (e.key === 'Enter' && e.target.tagName === 'INPUT') submit();
+      if (e.key === 'Escape') showAddButton();
+    };
+    card.append(head, fields, foot);
+    addArea.append(card);
+    syncChrome();
+    nameIn.focus();
+  }
+
+  document.querySelectorAll('[data-nav]').forEach((b) => { b.onclick = () => api.nav(b.dataset.nav); });
+  document.querySelectorAll('[data-chat]').forEach((b) => { b.onclick = () => api.chat(b.dataset.chat); });
+
+  handle.onclick = () => { openedByHover = false; api.toggleSidebar(); };
+  handle.onmouseenter = () => {
+    if (!state.hoverOpen || state.open) return;
+    hoverTimer = setTimeout(() => { openedByHover = true; api.setSidebar(true); }, 150);
+  };
+  handle.onmouseleave = () => clearTimeout(hoverTimer);
+  document.documentElement.addEventListener('mouseleave', () => {
+    clearTimeout(hoverTimer);
+    const typing = document.activeElement && document.activeElement.tagName === 'INPUT';
+    if (openedByHover && state.open && !editing && !adding && !typing) {
+      openedByHover = false;
+      api.setSidebar(false);
+    }
+  });
+
+  document.addEventListener('keydown', (e) => {
+    if (e.key === 'Escape' && state.open) api.toggleSidebar();
+  });
+
+  function apply(s) {
+    state = s;
+    document.documentElement.classList.toggle('closed', !s.open);
+    $('chev').replaceChildren(makeIcon(s.open ? 'chevron_left' : 'chevron_right'));
+    handle.setAttribute('aria-label', s.open ? 'Collapse sidebar' : 'Show accounts');
+    handle.title = s.open ? 'Collapse sidebar (Ctrl+B)' : 'Show accounts (Ctrl+B)';
+    const act = accountById(s.activeId);
+    $('gripDot').style.background = act ? colorOf(act) : '';
+    if (document.activeElement !== address) address.value = s.url || '';
+    if (!s.open) openedByHover = false;
+    syncChrome();
+    render();
+  }
+
+  showAddButton();
+  api.onState(apply);
+  api.get().then(apply);
+</script>
+</body>
+</html>

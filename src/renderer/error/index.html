@@ -1,0 +1,51 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline' file:; script-src 'unsafe-inline' file:; font-src file:">
+<title>Can't reach this site</title>
+<link rel="stylesheet" href="../shared/theme.css">
+<style>
+  main { min-height: 100%; display: flex; align-items: center; justify-content: center; padding: 24px 24px 24px 72px; }
+  article { width: 100%; max-width: 448px; padding: 32px; display: flex; flex-direction: column; gap: 16px; }
+  .badge { width: 48px; height: 48px; border-radius: 9999px; display: flex; align-items: center; justify-content: center; background: var(--error-container); color: var(--on-error-container); }
+  .badge .ico { --s: 24px; }
+  header { display: flex; flex-direction: column; gap: 4px; }
+  h1, p { margin: 0; }
+  .url { overflow-wrap: anywhere; }
+  .actions { display: flex; align-items: center; gap: 8px; padding-top: 4px; flex-wrap: wrap; }
+  .retry { padding: 8px 24px; }
+  .back { padding: 8px 16px; }
+</style>
+</head>
+<body>
+<main>
+  <article class="card">
+    <div class="badge"><span class="ico" data-icon="wifi_off"></span></div>
+    <header>
+      <h1 class="t-headline">Can't reach this site</h1>
+      <p id="url" class="t-mono muted url" hidden></p>
+    </header>
+    <p class="t-body muted"><span id="reason">Check your internet connection, then try again.</span> This page retries automatically as soon as you're back online.</p>
+    <div class="actions">
+      <button id="retry" class="btn btn-primary t-label-lg retry" autofocus><span class="ico" data-icon="refresh"></span><span>Retry connection</span></button>
+      <button id="back" class="btn btn-quiet t-label-lg back" hidden><span>Go back</span></button>
+    </div>
+  </article>
+</main>
+<script src="../shared/icons.js"></script>
+<script>
+  const q = new URLSearchParams(location.search);
+  const target = /^https?:\/\//.test(q.get('url') || '') ? q.get('url') : '';
+  const reason = (q.get('desc') || '').replace(/^ERR_/, '').replace(/_/g, ' ').toLowerCase();
+  if (target) { const u = document.getElementById('url'); u.textContent = target; u.hidden = false; }
+  if (reason) document.getElementById('reason').textContent = `Check your internet connection, then try again (${reason}).`;
+  const retry = () => { if (target) location.href = target; else history.back(); };
+  document.getElementById('retry').onclick = retry;
+  const back = document.getElementById('back');
+  if (history.length > 1) { back.hidden = false; back.onclick = () => history.back(); }
+  window.addEventListener('online', retry);
+</script>
+</body>
+</html>

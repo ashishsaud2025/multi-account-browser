@@ -1,0 +1,56 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline' file:; script-src 'unsafe-inline' file:; font-src file:">
+<title>Notice</title>
+<link rel="stylesheet" href="../shared/theme.css">
+<style>
+  html, body { background: transparent; overflow: hidden; }
+  body { display: flex; align-items: center; justify-content: center; }
+  #toast {
+    display: inline-flex; align-items: center; gap: 12px; max-width: 100%;
+    padding: 12px 12px 12px 16px; border-radius: 9999px;
+    background: var(--inverse-surface); color: var(--inverse-on-surface);
+    box-shadow: 0 4px 14px rgba(0, 0, 0, .3);
+    animation: enter var(--t-toast) var(--ease-drawer);
+  }
+  #toast .kind { color: var(--accent); }
+  #toast[data-kind="warn"] .kind { color: #F59E0B; }
+  @media (prefers-color-scheme: dark) { #toast[data-kind="warn"] .kind { color: var(--warning); } }
+  #msg { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  #close {
+    display: inline-flex; align-items: center; justify-content: center; flex: none;
+    width: 24px; height: 24px; padding: 0; border: 0; border-radius: 9999px;
+    background: transparent; color: inherit; transition: background var(--t-state) var(--ease-state);
+  }
+  #close:hover { background: color-mix(in srgb, var(--inverse-on-surface) 20%, transparent); }
+  #close .ico { --s: 16px; }
+  #close:focus-visible { outline-color: var(--accent); }
+  @keyframes enter { from { opacity: 0; transform: translateY(8px); } to { opacity: 1; transform: none; } }
+  @media (prefers-reduced-motion: reduce) { #toast { animation: none; } }
+</style>
+</head>
+<body>
+<div id="toast" role="status" aria-live="polite" data-kind="ok">
+  <span class="ico kind" id="kind"></span>
+  <span id="msg" class="t-body"></span>
+  <button id="close" type="button" aria-label="Dismiss feedback"><span class="ico" data-icon="close"></span></button>
+</div>
+<script src="../shared/icons.js"></script>
+<script>
+  const ICON = { ok: 'check_circle', info: 'info', warn: 'error' };
+  function show(message, kind) {
+    kind = ICON[kind] ? kind : 'ok';
+    const t = document.getElementById('toast');
+    t.dataset.kind = kind;
+    document.getElementById('kind').replaceChildren(makeIcon(ICON[kind]));
+    document.getElementById('msg').textContent = message;
+    t.style.animation = 'none';
+    void t.offsetWidth;          // restart the enter animation
+    t.style.animation = '';
+  }
+  document.getElementById('close').onclick = () => { if (window.toastApi) window.toastApi.dismiss(); };
+</script>
+</body>
+</html>

@@ -1,0 +1,31 @@
+// Constants and path helpers shared by the main process.
+const path = require('path');
+
+const ROOT = path.join(__dirname, '..', '..');
+
+module.exports = {
+  APP_NAME: 'Multi-Account Browser',
+
+  // Sidebar geometry. Keep in sync with src/renderer/sidebar/index.html:
+  // 12px margin + 276px card + 42px handle column = 330px.
+  // Open, the sidebar view is transparent and floats over the page. Collapsed, it shrinks to the
+  // pill only, so the page underneath stays fully clickable.
+  SIDEBAR_VIEW_W: 330,
+  HANDLE_COL_W: 42,
+  PILL_BOX_H: 112,
+  SLIDE_MS: 260, // a little longer than the 240ms CSS slide
+
+  // Defaults for new and older settings files.
+  DEFAULT_SETTINGS: {
+    bounds: null,
+    maximized: false,
+    sidebarOpen: true,
+    hoverOpen: true,
+    closeToTray: true,
+    trayHintShown: false,
+  },
+
+  asset: (...parts) => path.join(ROOT, 'assets', ...parts),
+  renderer: (...parts) => path.join(ROOT, 'src', 'renderer', ...parts),
+  preload: (name) => path.join(ROOT, 'src', 'preload', name),
+};

@@ -1,0 +1,25 @@
+{
+  "name": "multi-account-browser",
+  "version": "2.2.0",
+  "description": "Open any website in several isolated accounts and switch between them from a sliding sidebar",
+  "author": "Your Name",
+  "license": "MIT",
+  "main": "src/main/index.js",
+  "scripts": {
+    "start": "electron .",
+    "test": "node --test",
+    "build": "electron-builder --win"
+  },
+  "devDependencies": {
+    "electron": "^33.0.0",
+    "electron-builder": "^25.0.0",
+    "jsdom": "^25.0.0"
+  },
+  "build": {
+    "appId": "com.example.multiaccountbrowser",
+    "productName": "Multi-Account Browser",
+    "files": ["src/**/*", "assets/**/*"],
+    "win": { "target": "nsis", "icon": "assets/icons/icon.ico" },
+    "nsis": { "oneClick": false, "allowToChangeInstallationDirectory": true }
+  }
+}

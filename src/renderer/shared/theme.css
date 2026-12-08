@@ -1,0 +1,168 @@
+/* Design tokens and shared components. Used by the sidebar, start page, error page and toast. */
+
+@font-face { font-family: "Space Grotesk"; font-weight: 600; font-display: swap; src: url("../../../assets/fonts/space-grotesk-latin-600-normal.woff2") format("woff2"); }
+@font-face { font-family: "Space Grotesk"; font-weight: 700; font-display: swap; src: url("../../../assets/fonts/space-grotesk-latin-700-normal.woff2") format("woff2"); }
+@font-face { font-family: "DM Sans"; font-weight: 400; font-display: swap; src: url("../../../assets/fonts/dm-sans-latin-400-normal.woff2") format("woff2"); }
+@font-face { font-family: "DM Sans"; font-weight: 500; font-display: swap; src: url("../../../assets/fonts/dm-sans-latin-500-normal.woff2") format("woff2"); }
+@font-face { font-family: "DM Sans"; font-weight: 600; font-display: swap; src: url("../../../assets/fonts/dm-sans-latin-600-normal.woff2") format("woff2"); }
+@font-face { font-family: "DM Sans"; font-weight: 700; font-display: swap; src: url("../../../assets/fonts/dm-sans-latin-700-normal.woff2") format("woff2"); }
+@font-face { font-family: "IBM Plex Mono"; font-weight: 400; font-display: swap; src: url("../../../assets/fonts/ibm-plex-mono-latin-400-normal.woff2") format("woff2"); }
+@font-face { font-family: "IBM Plex Mono"; font-weight: 500; font-display: swap; src: url("../../../assets/fonts/ibm-plex-mono-latin-500-normal.woff2") format("woff2"); }
+
+:root {
+  color-scheme: light dark;
+
+  --primary: #0037B0;
+  --primary-hover: #1D4ED8;
+  --on-primary: #FFFFFF;
+  --secondary: #006591;
+  --secondary-container: #C9E6FF;
+  --on-secondary-container: #004666;
+  --error: #BA1A1A;
+  --error-container: #FFDAD6;
+  --on-error-container: #93000A;
+
+  --surface: #FAF8FF;
+  --surface-lowest: #FFFFFF;
+  --surface-low: #F3F2FE;
+  --surface-container: #EDEDF9;
+  --surface-high: #E8E7F3;
+  --surface-variant: #E0E1F4;
+  --on-surface: #1A1B23;
+  --on-surface-variant: #434655;
+  --outline: #747686;
+  --outline-variant: #C4C5D7;
+  --inverse-surface: #2E3039;
+  --inverse-on-surface: #F0F0FB;
+
+  --accent: #0EA5E9;
+  --success: #15803D;
+  --warning: #B45309;
+
+  --shadow-sm: 0 1px 3px rgba(26, 27, 35, .12);
+  --shadow-md: 0 2px 8px rgba(26, 27, 35, .16);
+  --shadow-card: 0 4px 12px rgba(26, 27, 35, .14);
+  --shadow-lg: 0 10px 30px rgba(26, 27, 35, .12);
+
+  --ease-state: ease-out;
+  --ease-drawer: cubic-bezier(0.2, 0, 0, 1);
+  --t-state: 120ms;
+  --t-drawer: 240ms;
+  --t-toast: 200ms;
+}
+
+@media (prefers-color-scheme: dark) {
+  :root {
+    --primary: #B7C4FF;
+    --primary-hover: #CAD3FF;
+    --on-primary: #002682;
+    --secondary: #89CEFF;
+    --secondary-container: #004C6E;
+    --on-secondary-container: #C9E6FF;
+    --error: #FFB4AB;
+    --error-container: #93000A;
+    --on-error-container: #FFDAD6;
+
+    --surface: #11131B;
+    --surface-lowest: #0C0E16;
+    --surface-low: #1A1B23;
+    --surface-container: #1E1F27;
+    --surface-high: #282932;
+    --surface-variant: #434655;
+    --on-surface: #E2E1ED;
+    --on-surface-variant: #C4C5D7;
+    --outline: #8E90A0;
+    --outline-variant: #434655;
+    --inverse-surface: #E2E1ED;
+    --inverse-on-surface: #2E3039;
+
+    --shadow-sm: 0 1px 3px rgba(0, 0, 0, .5);
+    --shadow-md: 0 2px 8px rgba(0, 0, 0, .55);
+    --shadow-card: 0 4px 12px rgba(0, 0, 0, .55);
+    --shadow-lg: 0 10px 30px rgba(0, 0, 0, .5);
+  }
+}
+
+* { box-sizing: border-box; }
+[hidden] { display: none !important; }
+html, body { height: 100%; margin: 0; }
+body {
+  background: var(--surface-low);
+  color: var(--on-surface);
+  font: 400 14px/20px "DM Sans", "Segoe UI", system-ui, sans-serif;
+  -webkit-font-smoothing: antialiased;
+}
+button, input { font: inherit; color: inherit; }
+button { cursor: pointer; }
+::selection { background: var(--secondary-container); color: var(--on-secondary-container); }
+
+.t-display { font: 700 36px/42px "Space Grotesk", "DM Sans", sans-serif; letter-spacing: -.5px; text-wrap: balance; }
+.t-headline { font: 600 24px/30px "Space Grotesk", "DM Sans", sans-serif; letter-spacing: -.25px; text-wrap: balance; }
+.t-title { font: 600 16px/22px "Space Grotesk", "DM Sans", sans-serif; }
+.t-body { font: 400 14px/20px "DM Sans", sans-serif; text-wrap: pretty; }
+.t-body-sm { font: 400 13px/18px "DM Sans", sans-serif; }
+.t-label-lg { font: 600 14px/20px "DM Sans", sans-serif; }
+.t-label-sm { font: 500 12px/16px "DM Sans", sans-serif; letter-spacing: .2px; }
+.t-mono { font: 500 12px/16px "IBM Plex Mono", ui-monospace, Consolas, monospace; }
+.muted { color: var(--on-surface-variant); }
+.truncate { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+
+.ico { display: inline-flex; flex: none; width: var(--s, 18px); height: var(--s, 18px); }
+.ico svg { width: 100%; height: 100%; fill: currentColor; display: block; }
+
+:focus-visible { outline: 2px solid var(--primary); outline-offset: 2px; }
+input:focus-visible { outline: none; }
+
+.icon-btn {
+  display: inline-flex; align-items: center; justify-content: center; flex: none;
+  width: 32px; height: 32px; padding: 0; border: 0; border-radius: 9999px;
+  background: var(--surface-container); color: var(--on-surface-variant);
+  transition: background var(--t-state) var(--ease-state), color var(--t-state) var(--ease-state);
+}
+.icon-btn:hover { background: var(--surface-high); color: var(--on-surface); }
+.icon-btn.sm { width: 28px; height: 28px; }
+
+.btn {
+  display: inline-flex; align-items: center; justify-content: center; gap: 8px;
+  border: 0; border-radius: 9999px; white-space: nowrap;
+  transition: background var(--t-state) var(--ease-state), opacity var(--t-state) var(--ease-state);
+}
+.btn-primary { background: var(--primary); color: var(--on-primary); }
+.btn-primary:hover { background: var(--primary-hover); }
+.btn-tonal { background: var(--secondary-container); color: var(--on-secondary-container); }
+.btn-tonal:hover { background: var(--surface-variant); }
+.btn-quiet { background: var(--surface-container); color: var(--on-surface); }
+.btn-quiet:hover { background: var(--surface-high); }
+.btn-danger { background: var(--error-container); color: var(--on-error-container); }
+.btn-danger:hover { opacity: .9; }
+
+.field {
+  width: 100%; border-radius: 9999px;
+  border: 1px solid var(--outline-variant);
+  background: var(--surface-low); color: var(--on-surface);
+  transition: background var(--t-state) var(--ease-state), border-color var(--t-state) var(--ease-state), box-shadow var(--t-state) var(--ease-state);
+  user-select: text;
+}
+.field::placeholder { color: var(--on-surface-variant); font-family: "DM Sans", sans-serif; }
+.field:focus {
+  background: var(--surface-lowest); border-color: var(--primary);
+  box-shadow: 0 0 0 2px color-mix(in srgb, var(--primary) 20%, transparent);
+}
+
+.chip {
+  display: inline-flex; align-items: center; gap: 8px; align-self: flex-start;
+  padding: 4px 12px; border-radius: 9999px;
+  background: var(--secondary-container); color: var(--on-secondary-container);
+}
+.chip .dot { width: 8px; height: 8px; border-radius: 9999px; background: var(--primary); }
+.kbd {
+  display: inline-block; padding: 2px 8px; border-radius: 9999px;
+  background: var(--surface-container); color: var(--on-surface);
+}
+
+.card {
+  background: var(--surface-lowest);
+  border: 1px solid color-mix(in srgb, var(--outline-variant) 40%, transparent);
+  border-radius: 24px;
+  box-shadow: var(--shadow-lg);
+}
