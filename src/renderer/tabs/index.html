@@ -1,0 +1,184 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline' file:; script-src 'unsafe-inline' file:; font-src file:">
+<title>Tabs</title>
+<link rel="stylesheet" href="../shared/theme.css">
+<style>
+  /* The strip is a 52px band across the top: 6px margin + 40px bar + 6px margin (TABBAR_H in config.js).
+     The band uses the theme background. Open, the sidebar floats over the left part, so the bar
+     starts to its right. The padding slides in step with the sidebar's own 240ms slide. */
+  html, body { overflow: hidden; user-select: none; }
+  body {
+    --lead: 12px;
+    padding: 6px 12px 6px var(--lead);
+    transition: padding-left var(--t-drawer) var(--ease-drawer);
+  }
+  html.sb-open body { --lead: 336px; }
+  @media (prefers-reduced-motion: reduce) { body { transition: none; } }
+
+  #bar {
+    height: 40px; display: flex; align-items: center; gap: 8px; padding: 0 8px 0 10px;
+    border-radius: 9999px; background: var(--surface-lowest);
+    border: 1px solid color-mix(in srgb, var(--outline-variant) 40%, transparent);
+    box-shadow: var(--shadow-sm);
+  }
+  #strip {
+    flex: 1; min-width: 0; display: flex; align-items: center; gap: 4px;
+    overflow-x: auto; scrollbar-width: none;
+  }
+  #strip::-webkit-scrollbar { display: none; }
+
+  /* account chip */
+  .acct {
+    flex: none; display: inline-flex; align-items: center; gap: 4px; max-width: 160px;
+    padding: 4px 8px; border-radius: 9999px;
+    background: color-mix(in srgb, var(--primary) 10%, transparent); color: var(--primary);
+  }
+  .acct .dot { width: 8px; height: 8px; border-radius: 9999px; flex: none; background: var(--primary); }
+
+  /* tabs */
+  .tab {
+    flex: 0 1 200px; min-width: 96px; display: inline-flex; align-items: center; justify-content: space-between; gap: 8px;
+    height: 28px; padding: 0 6px 0 12px; border-radius: 9999px; cursor: pointer;
+    background: var(--surface-low); color: var(--on-surface-variant);
+    transition: background var(--t-state) var(--ease-state), color var(--t-state) var(--ease-state);
+  }
+  .tab:hover { background: var(--surface-container); }
+  .tab[aria-selected="true"] { background: var(--secondary-container); color: var(--on-secondary-container); }
+  .tab .label { min-width: 0; display: inline-flex; align-items: center; gap: 6px; }
+  .tab .label span:last-child { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .tab .x {
+    flex: none; display: inline-flex; align-items: center; justify-content: center;
+    width: 20px; height: 20px; padding: 0; border: 0; border-radius: 9999px;
+    background: transparent; color: inherit; opacity: .7;
+    transition: background var(--t-state) var(--ease-state), opacity var(--t-state) var(--ease-state);
+  }
+  .tab:hover .x, .tab[aria-selected="true"] .x { opacity: 1; }
+  .tab .x:hover { background: color-mix(in srgb, currentColor 16%, transparent); }
+  .tab .x .ico { --s: 14px; }
+
+  /* loading indicator: a small ring in front of the title */
+  .spin {
+    flex: none; width: 10px; height: 10px; border-radius: 9999px;
+    border: 2px solid color-mix(in srgb, currentColor 25%, transparent); border-top-color: currentColor;
+    animation: spin .8s linear infinite;
+  }
+  @keyframes spin { to { transform: rotate(360deg); } }
+  @media (prefers-reduced-motion: reduce) { .spin { animation-duration: 2.4s; } }
+
+  #add { flex: none; width: 28px; height: 28px; }
+  #add:disabled { opacity: .4; cursor: default; }
+</style>
+</head>
+<body>
+<header id="bar">
+  <div id="strip" role="tablist" aria-label="Open tabs"></div>
+</header>
+
+<script src="../shared/icons.js"></script>
+<script>
+  const $ = (id) => document.getElementById(id);
+  const strip = $('strip');
+  let state = null;
+  let lastKey = '';
+
+  function el(tag, cls, text) {
+    const e = document.createElement(tag);
+    if (cls) e.className = cls;
+    if (text != null) e.textContent = text;
+    return e;
+  }
+
+  function ico(name, size) {
+    const s = el('span', 'ico');
+    if (size) s.style.setProperty('--s', size + 'px');
+    s.appendChild(makeIcon(name));
+    return s;
+  }
+
+  function chip(a) {
+    const c = el('div', 'acct t-label-sm');
+    const dot = el('span', 'dot');
+    dot.style.background = a.badge;
+    c.title = a.name;
+    c.append(dot, el('span', 'truncate', (a.emoji ? a.emoji + ' ' : '') + a.name));
+    return c;
+  }
+
+  function tabEl(t, active) {
+    const tab = el('div', 'tab t-label-sm');
+    tab.setAttribute('role', 'tab');
+    tab.setAttribute('aria-selected', String(active));
+    tab.tabIndex = active ? 0 : -1;
+    tab.dataset.id = t.id;
+    tab.title = t.url ? `${t.title}\n${t.url}` : t.title;
+
+    const label = el('span', 'label');
+    if (t.loading) label.append(el('span', 'spin'));
+    label.append(el('span', null, t.title));
+
+    const x = el('button', 'x');
+    x.type = 'button';
+    x.tabIndex = -1;
+    x.title = 'Close tab (Ctrl+W)';
+    x.setAttribute('aria-label', `Close ${t.title}`);
+    x.append(ico('close'));
+    x.onclick = (e) => { e.stopPropagation(); tabsApi.close(t.id); };
+
+    tab.append(label, x);
+    tab.onclick = () => tabsApi.switch(t.id);
+    tab.onmousedown = (e) => { if (e.button === 1) e.preventDefault(); };   // no middle-click autoscroll
+    tab.onauxclick = (e) => { if (e.button === 1) tabsApi.close(t.id); };   // middle-click closes
+    tab.onkeydown = (e) => {
+      if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); tabsApi.switch(t.id); }
+      if (e.key === 'Delete') tabsApi.close(t.id);
+      const sib = e.key === 'ArrowRight' ? tab.nextElementSibling : e.key === 'ArrowLeft' ? tab.previousElementSibling : null;
+      if (sib && sib.classList.contains('tab')) { sib.tabIndex = 0; tab.tabIndex = -1; sib.focus(); }
+    };
+    return tab;
+  }
+
+  function render() {
+    const key = JSON.stringify([state.account, state.tabs, state.activeTab, state.maxTabs]);
+    if (key === lastKey) return;
+    lastKey = key;
+
+    strip.replaceChildren(chip(state.account));
+    let activeEl = null;
+    state.tabs.forEach((t) => {
+      const e = tabEl(t, t.id === state.activeTab);
+      if (t.id === state.activeTab) activeEl = e;
+      strip.append(e);
+    });
+
+    const add = el('button', 'icon-btn sm');
+    add.id = 'add';
+    add.type = 'button';
+    add.title = `New tab (Ctrl+T) in ${state.account.name}`;
+    add.setAttribute('aria-label', 'New tab');
+    add.disabled = state.tabs.length >= state.maxTabs;
+    add.append(ico('add', 18));
+    add.onclick = () => tabsApi.new();
+    strip.append(add);
+
+    if (activeEl) activeEl.scrollIntoView({ inline: 'nearest', block: 'nearest' });
+  }
+
+  function apply(s) {
+    state = s;
+    document.documentElement.classList.toggle('sb-open', Boolean(s.open));
+    render();
+  }
+
+  // the mouse wheel scrolls the strip sideways
+  strip.addEventListener('wheel', (e) => {
+    if (e.deltaY && !e.deltaX) { strip.scrollLeft += e.deltaY; e.preventDefault(); }
+  }, { passive: false });
+
+  tabsApi.onState(apply);
+  tabsApi.get().then(apply);
+</script>
+</body>
+</html>

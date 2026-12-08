@@ -13,6 +13,10 @@ Not affiliated with, or endorsed by, any website you open with it.
 - Floating sidebar that slides in and out: click the pill on the edge, press `Ctrl+B`, or hover
   the left edge. Collapsed, only the small pill stays on screen, so the page keeps its full width
 - Per-account start page, badge colour, emoji and zoom; drag accounts to reorder
+- Several tabs per account, in a strip across the top and nested under the active account in the
+  sidebar. `Ctrl+T` new tab, `Ctrl+W` close, `Ctrl+Tab` / `Ctrl+Shift+Tab` next and previous,
+  middle-click closes. Links that open in a new tab open here, inside the same account. Tabs are
+  remembered between runs and only load when you open them
 - Address bar (`Ctrl+L`), back, forward, reload, home
 - Find an account by name (`Ctrl+Shift+A`); `Ctrl+1` to `9` switch directly
 - Remembers window size and position; optional tray icon
@@ -69,6 +73,7 @@ src/
     bootstrap.js        runs first: data-folder migration, browser identity
     config.js           constants, sidebar geometry, path helpers
     store.js            reads and writes accounts.json
+    tabs.js             tab bookkeeping (open, close, cycle), no Electron needed
     urls.js             turns typed text into an address
     permissions.js      per-account camera, microphone and location rules
     chat.js             reads a whole conversation, formats text and Markdown
@@ -76,6 +81,7 @@ src/
     util.js             small helpers
   preload/            bridges between the pages and the main process
     sidebar.js
+    tabs.js
     toast.js
   adapters/           optional per-site features
     index.js            registry and lookup by hostname
@@ -83,6 +89,7 @@ src/
   renderer/           the interface, one folder per page
     shared/             theme.css (design tokens, fonts) and icons.js
     sidebar/            the floating account sidebar
+    tabs/               the tab strip across the top
     start/              new-tab page for accounts without a start site
     error/              "can't reach this site" page
     toast/              small notification

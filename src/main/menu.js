@@ -3,7 +3,7 @@
 //
 // ctx: { accounts, activeId, settings, hasTools, zoom, actions }
 // actions: switchTo, findAccount, focusAddress, navigate, chat, toggleSidebar, setZoom, openDevTools,
-//          setHoverOpen, setCloseToTray, showWindow, quit
+//          newTab, closeTab, nextTab, prevTab, setHoverOpen, setCloseToTray, showWindow, quit
 const { label } = require('./util');
 
 function buildAppMenuTemplate(ctx) {
@@ -21,6 +21,16 @@ function buildAppMenuTemplate(ctx) {
         })),
         { type: 'separator' },
         { label: 'Find account…', accelerator: 'CmdOrCtrl+Shift+A', click: a.findAccount },
+      ],
+    },
+    {
+      label: 'Tabs',
+      submenu: [
+        { label: 'New tab', accelerator: 'CmdOrCtrl+T', click: a.newTab },
+        { label: 'Close tab', accelerator: 'CmdOrCtrl+W', click: a.closeTab },
+        { type: 'separator' },
+        { label: 'Next tab', accelerator: 'Ctrl+Tab', click: a.nextTab },
+        { label: 'Previous tab', accelerator: 'Ctrl+Shift+Tab', click: a.prevTab },
       ],
     },
     {

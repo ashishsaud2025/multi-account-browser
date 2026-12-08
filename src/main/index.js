@@ -8,10 +8,11 @@ const path = require('path');
 const fs = require('fs');
 
 const {
-  APP_NAME, SIDEBAR_VIEW_W, HANDLE_COL_W, PILL_BOX_H, SLIDE_MS, DEFAULT_SETTINGS,
+  APP_NAME, SIDEBAR_VIEW_W, HANDLE_COL_W, PILL_BOX_H, SLIDE_MS, TABBAR_H, MAX_TABS, DEFAULT_SETTINGS,
   asset, renderer, preload,
 } = require('./config');
-const { newId, label, firstGrapheme } = require('./util');
+const { newId, label, firstGrapheme, badgeColor } = require('./util');
+const { makeTab, tabById, activeTabOf, addTab, planClose, cycle, tabLabel, isHttp } = require('./tabs');
 const { toHttpUrl } = require('./urls');
 const { loadData, saveData } = require('./store');
 const { adapterFor } = require('../adapters');
@@ -19,11 +20,12 @@ const { createPermissions } = require('./permissions');
 const { readFullChat, asText, asMarkdown, lastReply, safeName } = require('./chat');
 const { buildAppMenuTemplate, buildTrayTemplate } = require('./menu');
 
-let win, sidebar, toastView, tray;
+let win, sidebar, tabbar, toastView, tray;
 let accounts = [];
 let activeId = null;
 let settings = { ...DEFAULT_SETTINGS };
-const views = new Map(); // account id -> WebContentsView
+const tabViews = new Map(); // tab id -> WebContentsView (created the first time a tab is shown)
+const loadingTabs = new Set(); // tab ids whose page is loading right now (not saved)
 let sidebarShown = true; // true while the sidebar view is full size (open, or sliding shut)
 let closeTimer = null;
 let saveTimer = null;
@@ -48,9 +50,20 @@ function loadHome(wc, acc) {
   else wc.loadFile(renderer('start', 'index.html'), { query: { name: acc ? acc.name : '' } });
 }
 
+const isStartPage = (u) => u.startsWith('file:') && u.includes('/renderer/start/');
+
+const activeAccount = () => accountById(activeId);
+const activeTab = () => { const a = activeAccount(); return a ? activeTabOf(a) : null; };
+const accountOfTab = (tabId) => accounts.find((a) => a.tabs.some((t) => t.id === tabId));
+const liveWc = (tabId) => {
+  const wc = tabViews.get(tabId)?.webContents;
+  return wc && !wc.isDestroyed() ? wc : null;
+};
+const activeWc = () => { const t = activeTab(); return t ? liveWc(t.id) : null; };
+
 function currentUrl() {
-  const wc = views.get(activeId)?.webContents;
-  if (!wc || wc.isDestroyed()) return '';
+  const wc = activeWc();
+  if (!wc) return '';
   const u = wc.getURL();
   return u.startsWith('file:') ? '' : u;
 }
@@ -89,16 +102,39 @@ function hideToast() {
   try { win.contentView.removeChildView(toastView); } catch { /* already gone */ }
 }
 
-function getView(id) {
-  if (views.has(id)) return views.get(id);
-  setupSession(id);
+// Create tab views on first use. Tabs in the same account share a session.
+
+// Overlays that must stay above the page views. Re-adding a view moves it to the top.
+function raiseOverlays() {
+  win.contentView.addChildView(sidebar);
+}
+
+// Keeps a tab's saved address and title in step with what its page shows.
+// The start page is saved as '' and the error page keeps the address that failed.
+function syncTab(tab, wc) {
+  if (wc.isDestroyed()) return;
+  const u = wc.getURL();
+  if (u.startsWith('file:')) {
+    if (isStartPage(u)) tab.url = '';
+    tab.title = '';
+  } else if (isHttp(u)) {
+    tab.url = u;
+    tab.title = String(wc.getTitle() || '').slice(0, 200);
+  }
+}
+
+function ensureTabView(acc, tab) {
+  if (tabViews.has(tab.id)) return tabViews.get(tab.id);
+  setupSession(acc.id);
 
   const view = new WebContentsView({
-    webPreferences: { partition: partitionOf(id) }, // isolated cookies + storage
+    webPreferences: { partition: partitionOf(acc.id) }, // isolated cookies + storage
   });
   const wc = view.webContents;
+  tabViews.set(tab.id, view);
+  const isActive = () => activeTab()?.id === tab.id;
 
-  // Links: new tabs open in this same view; real popups (login windows) stay in this account's session
+  // Links: popups (login windows) stay in this account's session; everything else opens a tab
   wc.setWindowOpenHandler(({ url, disposition }) => {
     let proto = '';
     try { proto = new URL(url).protocol; } catch { /* ignore */ }
@@ -110,7 +146,7 @@ function getView(id) {
     if (disposition === 'new-window') {
       return { action: 'allow', overrideBrowserWindowOptions: { parent: win, width: 520, height: 700, autoHideMenuBar: true } };
     }
-    load(wc, url);
+    openTab(acc.id, url, { activate: disposition !== 'background-tab', after: tab.id });
     return { action: 'deny' };
   });
 
@@ -121,61 +157,78 @@ function getView(id) {
 
   // Per-account zoom
   wc.on('did-finish-load', () => {
-    const acc = accountById(id);
-    if (acc) wc.setZoomFactor(acc.zoom || 1);
+    const a = accountById(acc.id);
+    if (a) wc.setZoomFactor(a.zoom || 1);
   });
 
-  // Keep address bar, title and chat tools in step with the page
+  wc.on('did-start-loading', () => { loadingTabs.add(tab.id); schedulePush(); });
+  wc.on('did-stop-loading', () => { loadingTabs.delete(tab.id); schedulePush(); });
+
+  // Keep the address bar, tab strip, title and chat tools in step with the page
   const onNav = () => {
-    if (id !== activeId) return;
-    updateTitle();
-    clearTimeout(pushTimer);
-    pushTimer = setTimeout(pushState, 100);
+    syncTab(tab, wc);
+    saveSoon();
+    if (isActive()) updateTitle();
+    schedulePush();
   };
   wc.on('did-navigate', onNav);
   wc.on('did-navigate-in-page', onNav);
-  wc.on('page-title-updated', () => { if (id === activeId) updateTitle(); });
+  wc.on('page-title-updated', onNav);
 
   // Offline / failed load: show a retry page instead of a blank view
   wc.on('did-fail-load', (_e, code, desc, url, isMainFrame) => {
     if (!isMainFrame || code === -3 || String(url).startsWith('file:')) return;
+    if (isHttp(url)) { tab.url = url; saveSoon(); }
     wc.loadFile(renderer('error', 'index.html'), { query: { url, desc, code: String(code) } });
   });
 
-  loadHome(wc, accountById(id));
+  if (tab.url) load(wc, tab.url);
+  else loadHome(wc, acc);
   win.contentView.addChildView(view);
-  win.contentView.addChildView(sidebar); // re-adding moves it to the top, so it overlays the page
-  views.set(id, view);
+  raiseOverlays();
   return view;
 }
 
 function layout() {
   if (!win || win.isDestroyed()) return;
   const [w, h] = win.getContentSize();
+  tabbar.setBounds({ x: 0, y: 0, width: w, height: TABBAR_H });
   if (sidebarShown) {
     sidebar.setBounds({ x: 0, y: 0, width: SIDEBAR_VIEW_W, height: h });
   } else {
     const y = Math.max(0, Math.round((h - PILL_BOX_H) / 2));
     sidebar.setBounds({ x: 0, y, width: HANDLE_COL_W, height: Math.min(PILL_BOX_H, h) });
   }
-  const v = views.get(activeId);
-  if (v) v.setBounds({ x: 0, y: 0, width: w, height: h }); // the sidebar floats over the page
+  // Pages sit under the tab strip; the sidebar floats over them
+  const page = { x: 0, y: TABBAR_H, width: w, height: Math.max(0, h - TABBAR_H) };
+  tabViews.forEach((v) => v.setBounds(page));
 }
 
 function updateTitle() {
-  const a = accountById(activeId);
+  const a = activeAccount();
   if (!a || !win || win.isDestroyed()) return;
-  const wc = views.get(activeId)?.webContents;
-  const t = wc && !wc.isDestroyed() ? wc.getTitle() : '';
+  const wc = activeWc();
+  const t = wc ? wc.getTitle() : '';
   win.setTitle(t ? `${label(a)} – ${t}` : label(a));
 }
 
 function showActive(focusPage = true) {
-  const view = getView(activeId);
-  views.forEach((v) => v.setVisible(v === view));
+  const acc = activeAccount();
+  const tab = activeTabOf(acc);
+  const view = ensureTabView(acc, tab);
+  tabViews.forEach((v) => v.setVisible(v === view));
   updateTitle();
   layout();
   if (focusPage) view.webContents.focus();
+}
+
+function disposeTab(tabId) {
+  const view = tabViews.get(tabId);
+  tabViews.delete(tabId);
+  loadingTabs.delete(tabId);
+  if (!view) return;
+  try { win.contentView.removeChildView(view); } catch { /* already gone */ }
+  if (!view.webContents.isDestroyed()) view.webContents.close();
 }
 
 // The slide itself is a CSS transition inside the sidebar page. Here we only switch the view between
@@ -209,15 +262,32 @@ function focusAddress() {
   sidebar.webContents.send('focus-address');
 }
 
+// Page tab state includes display labels and loading status; loading is not saved.
+function tabForPage(t) {
+  return { id: t.id, title: tabLabel(t), url: t.url, loading: loadingTabs.has(t.id), chat: Boolean(adapterFor(t.url)) };
+}
+
 function stateForSidebar() {
   const url = currentUrl();
   return {
-    accounts,
+    accounts: accounts.map((a) => ({ ...a, badge: badgeColor(a), tabs: a.tabs.map(tabForPage) })),
     activeId,
     open: settings.sidebarOpen,
     hoverOpen: settings.hoverOpen,
     url,
     tools: Boolean(adapterFor(url)),
+    maxTabs: MAX_TABS,
+  };
+}
+
+function stateForTabbar() {
+  const a = activeAccount();
+  return {
+    account: { id: a.id, name: a.name, emoji: a.emoji, badge: badgeColor(a) },
+    tabs: a.tabs.map(tabForPage),
+    activeTab: a.activeTab,
+    open: settings.sidebarOpen,
+    maxTabs: MAX_TABS,
   };
 }
 
@@ -225,8 +295,17 @@ function pushState() {
   if (sidebar && !sidebar.webContents.isDestroyed()) {
     sidebar.webContents.send('state', stateForSidebar());
   }
+  if (tabbar && !tabbar.webContents.isDestroyed()) {
+    tabbar.webContents.send('tabs-state', stateForTabbar());
+  }
   buildMenu();
   rebuildTray();
+}
+
+// Debounce tab state updates from page events.
+function schedulePush() {
+  clearTimeout(pushTimer);
+  pushTimer = setTimeout(pushState, 100);
 }
 
 function switchTo(id) {
@@ -245,7 +324,8 @@ function addAccount(name, url) {
     return false;
   }
   const clean = String(name || '').trim().slice(0, 40) || `Account ${accounts.length + 1}`;
-  const acc = { id: newId(), name: clean, url: home, color: '', emoji: '', zoom: 1 };
+  const tab = makeTab('');
+  const acc = { id: newId(), name: clean, url: home, color: '', emoji: '', zoom: 1, tabs: [tab], activeTab: tab.id };
   accounts.push(acc);
   switchTo(acc.id);
   return true;
@@ -302,12 +382,7 @@ async function removeAccount(id) {
   });
   if (response !== 0) return;
 
-  const view = views.get(id);
-  if (view) {
-    win.contentView.removeChildView(view);
-    view.webContents.close();
-    views.delete(id);
-  }
+  acc.tabs.forEach((t) => disposeTab(t.id));
   try {
     await session.fromPartition(partitionOf(id)).clearStorageData();
   } catch { /* ignore */ }
@@ -319,15 +394,88 @@ async function removeAccount(id) {
   pushState();
 }
 
+// Insert after the supplied tab or append. An empty URL loads the account start page.
+function openTab(accountId, url = '', { activate = true, after = null } = {}) {
+  const acc = accountById(accountId);
+  if (!acc) return null;
+  if (acc.tabs.length >= MAX_TABS) {
+    toast(`You can have up to ${MAX_TABS} tabs in one account. Close one first.`, 'warn');
+    return null;
+  }
+  const tab = addTab(acc, url, after);
+  if (activate) acc.activeTab = tab.id;
+  save();
+  if (accountId === activeId) {
+    if (activate) {
+      showActive();
+    } else {
+      ensureTabView(acc, tab); // starts loading in the background
+      tabViews.forEach((v) => v.setVisible(v === tabViews.get(activeTab().id)));
+      layout();
+    }
+  }
+  pushState();
+  return tab;
+}
+
+function newTab() {
+  const t = activeTab();
+  openTab(activeId, '', { after: t && t.id });
+}
+
+function switchTab(tabId, { focus = true } = {}) {
+  const acc = accountOfTab(tabId);
+  if (!acc) return;
+  acc.activeTab = tabId;
+  activeId = acc.id;
+  save();
+  showActive(focus);
+  pushState();
+}
+
+function closeTab(tabId = activeTab()?.id) {
+  const acc = accountOfTab(tabId);
+  if (!acc) return;
+  const plan = planClose(acc, tabId);
+  if (plan.kind === 'none') return;
+
+  if (plan.kind === 'reset') {
+    // Reset the final tab to the account start page.
+    const tab = tabById(acc, tabId);
+    tab.url = '';
+    tab.title = '';
+    const wc = liveWc(tabId);
+    if (wc) loadHome(wc, acc);
+  } else {
+    disposeTab(tabId);
+    acc.tabs = acc.tabs.filter((t) => t.id !== tabId);
+    acc.activeTab = plan.next;
+  }
+  save();
+  if (acc.id === activeId) showActive(false);
+  pushState();
+}
+
+function cycleTab(dir) {
+  const acc = activeAccount();
+  if (acc.tabs.length > 1) switchTab(cycle(acc, dir));
+}
+
 function navigate(action) {
-  const wc = views.get(activeId)?.webContents;
+  const wc = activeWc();
   if (!wc) return;
   const nh = wc.navigationHistory;
   if (action === 'back' && nh.canGoBack()) nh.goBack();
   else if (action === 'forward' && nh.canGoForward()) nh.goForward();
   else if (action === 'reload') {
-    if (wc.getURL().startsWith('file:')) loadHome(wc, accountById(activeId)); // leaving the start or error page
-    else wc.reload();
+    if (wc.getURL().startsWith('file:')) {
+      // leaving the start or error page: retry the address that failed, or go to the start page
+      const t = activeTab();
+      if (t && t.url) load(wc, t.url);
+      else loadHome(wc, activeAccount());
+    } else {
+      wc.reload();
+    }
   } else if (action === 'home') {
     loadHome(wc, accountById(activeId));
     wc.focus();
@@ -341,7 +489,7 @@ function navigate(action) {
 }
 
 function goTo(text) {
-  const wc = views.get(activeId)?.webContents;
+  const wc = activeWc();
   if (!wc) return;
   const url = toHttpUrl(text, { allowSearch: true });
   if (!url) {
@@ -353,11 +501,10 @@ function goTo(text) {
 }
 
 function setZoom(factor) {
-  const acc = accountById(activeId);
-  const view = views.get(activeId);
-  if (!acc || !view) return;
+  const acc = activeAccount();
+  if (!acc) return;
   acc.zoom = Math.min(3, Math.max(0.5, Math.round(factor * 100) / 100));
-  view.webContents.setZoomFactor(acc.zoom);
+  acc.tabs.forEach((t) => liveWc(t.id)?.setZoomFactor(acc.zoom)); // the whole account shares one zoom
   saveSoon();
   toast(`Zoom ${Math.round(acc.zoom * 100)}%`, 'info');
 }
@@ -378,7 +525,7 @@ async function runChatAction(action) {
   const adapter = adapterFor(currentUrl());
   if (!adapter) return toast('Chat tools only work on supported chat sites', 'warn');
 
-  const wc = views.get(activeId)?.webContents;
+  const wc = activeWc();
   const chat = await readFullChat(wc, adapter, { onStart: () => toast('Reading the full chat…', 'info') });
   if (!chat || (!chat.messages.length && !chat.fallbackText)) {
     return toast('Nothing to copy. Open a chat first.', 'warn');
@@ -475,7 +622,11 @@ const menuActions = {
   chat: chatAction,
   toggleSidebar: () => setSidebarOpen(!settings.sidebarOpen),
   setZoom,
-  openDevTools: () => views.get(activeId)?.webContents.openDevTools({ mode: 'detach' }),
+  openDevTools: () => activeWc()?.openDevTools({ mode: 'detach' }),
+  newTab,
+  closeTab: () => closeTab(),
+  nextTab: () => cycleTab(1),
+  prevTab: () => cycleTab(-1),
   setHoverOpen: (value) => { settings.hoverOpen = value; save(); pushState(); },
   setCloseToTray: (value) => { settings.closeToTray = value; save(); },
   showWindow,
@@ -503,6 +654,10 @@ ipcMain.handle('accounts:add', (_e, name, url) => addAccount(name, url));
 ipcMain.handle('accounts:update', (_e, id, patch) => updateAccount(id, patch));
 ipcMain.handle('accounts:remove', (_e, id) => removeAccount(id));
 ipcMain.handle('accounts:reorder', (_e, ids) => reorderAccounts(ids));
+ipcMain.handle('tabs:get', () => stateForTabbar());
+ipcMain.handle('tabs:new', () => newTab());
+ipcMain.handle('tabs:switch', (_e, tabId, opts) => switchTab(tabId, opts));
+ipcMain.handle('tabs:close', (_e, tabId) => closeTab(tabId));
 ipcMain.handle('sidebar:toggle', () => setSidebarOpen(!settings.sidebarOpen));
 ipcMain.handle('sidebar:set', (_e, open) => setSidebarOpen(Boolean(open), { focus: false }));
 ipcMain.handle('chat:action', (_e, action) => chatAction(action));
@@ -521,7 +676,7 @@ function createWindow() {
     minWidth: 700,
     minHeight: 500,
     title: APP_NAME,
-    backgroundColor: nativeTheme.shouldUseDarkColors ? '#1b2130' : '#eef1f7',
+    backgroundColor: nativeTheme.shouldUseDarkColors ? '#1A1B23' : '#F3F2FE', // the colour behind the tab strip
     icon: asset('icons', 'icon.png'),
   });
   if (settings.maximized) win.maximize();
@@ -548,6 +703,16 @@ function createWindow() {
   });
   toastView.setBackgroundColor('#00000000');
   toastView.webContents.loadFile(renderer('toast', 'index.html'));
+
+  tabbar = new WebContentsView({
+    webPreferences: {
+      preload: preload('tabs.js'),
+      contextIsolation: true,
+      nodeIntegration: false,
+    },
+  });
+  win.contentView.addChildView(tabbar);
+  tabbar.webContents.loadFile(renderer('tabs', 'index.html'));
 
   const trackBounds = () => {
     if (!win.isMaximized() && !win.isMinimized() && !win.isFullScreen()) {

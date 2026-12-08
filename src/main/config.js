@@ -15,6 +15,11 @@ module.exports = {
   PILL_BOX_H: 112,
   SLIDE_MS: 260, // a little longer than the 240ms CSS slide
 
+  // Tab strip across the top of the window. Keep in sync with src/renderer/tabs/index.html:
+  // 6px margin + 40px bar + 6px margin = 52px. The page view sits directly below it.
+  TABBAR_H: 52,
+  MAX_TABS: 30, // per account
+
   // Defaults for new and older settings files.
   DEFAULT_SETTINGS: {
     bounds: null,

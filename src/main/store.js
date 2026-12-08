@@ -2,8 +2,11 @@
 const fs = require('fs');
 const { newId } = require('./util');
 const { DEFAULT_SETTINGS } = require('./config');
+const { normalizeTabs, makeTab } = require('./tabs');
 
 function normalizeAccount(a) {
+  // accounts saved before tabs existed get one tab on their start page
+  const { tabs, activeTab } = normalizeTabs(a.tabs, a.activeTab);
   return {
     id: a.id,
     name: a.name || 'Account',
@@ -12,6 +15,8 @@ function normalizeAccount(a) {
     color: a.color || '',
     emoji: a.emoji || '',
     zoom: a.zoom || 1,
+    tabs,
+    activeTab,
   };
 }
 
@@ -26,7 +31,8 @@ function loadData(file) {
     ? raw.accounts.filter((a) => a && a.id).map(normalizeAccount)
     : [];
   if (!accounts.length) {
-    accounts = [{ id: newId(), name: 'Account 1', url: '', color: '', emoji: '', zoom: 1 }];
+    const tab = makeTab('');
+    accounts = [{ id: newId(), name: 'Account 1', url: '', color: '', emoji: '', zoom: 1, tabs: [tab], activeTab: tab.id }];
   }
 
   const activeId = accounts.some((a) => a.id === raw.activeId) ? raw.activeId : accounts[0].id;

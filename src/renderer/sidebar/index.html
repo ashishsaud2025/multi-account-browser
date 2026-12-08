@@ -37,10 +37,10 @@
   .brand .dot { width: 10px; height: 10px; border-radius: 9999px; background: var(--primary); }
   .brand h1 { margin: 0; }
   .actions { display: flex; align-items: center; gap: 4px; }
-  .newchat { padding: 6px 12px; gap: 4px; }
+  .newtab { padding: 6px 12px; gap: 4px; }
   .nav { display: flex; align-items: center; justify-content: space-between; gap: 4px; }
   .nav .btns { display: flex; gap: 4px; }
-  .nav .kbd { padding: 4px 8px; }
+  .nav .kbd { padding: 4px 8px; color: var(--on-surface-variant); }
   .addr { position: relative; display: flex; align-items: center; }
   .addr .lead { position: absolute; left: 12px; display: flex; color: var(--on-surface-variant); pointer-events: none; }
   .addr input { padding: 8px 12px 8px 36px; }
@@ -58,6 +58,45 @@
   .row:hover { background: var(--surface-container); border-color: color-mix(in srgb, var(--outline-variant) 40%, transparent); }
   .row.active { background: color-mix(in srgb, var(--secondary-container) 60%, transparent); border-color: color-mix(in srgb, var(--primary) 30%, transparent); }
   .row.dragging { opacity: .4; }
+
+  /* the active account with its open tabs nested underneath */
+  .group {
+    display: flex; flex-direction: column; gap: 4px; padding: 4px; border-radius: 16px;
+    background: color-mix(in srgb, var(--surface-low) 80%, transparent);
+    border: 1px solid color-mix(in srgb, var(--primary) 25%, transparent);
+  }
+  .group .row.active { border-color: transparent; }
+  .tabs { display: flex; flex-direction: column; gap: 4px; padding: 4px 4px 4px 12px; }
+  .trow {
+    display: flex; align-items: center; justify-content: space-between; gap: 8px;
+    padding: 6px 6px 6px 12px; border-radius: 9999px; cursor: pointer; color: var(--on-surface-variant);
+    border: 1px solid transparent;
+    transition: background var(--t-state) var(--ease-state);
+  }
+  .trow:hover { background: var(--surface-container); }
+  .trow.active {
+    background: var(--surface-lowest); color: var(--on-surface);
+    border-color: color-mix(in srgb, var(--primary) 30%, transparent); box-shadow: var(--shadow-sm);
+  }
+  .trow .lead { display: flex; align-items: center; gap: 6px; min-width: 0; }
+  .trow .lead .ico { --s: 14px; }
+  .trow .pdot { flex: none; width: 6px; height: 6px; margin: 0 4px; border-radius: 9999px; background: var(--primary); }
+  .trow .spin {
+    flex: none; width: 10px; height: 10px; margin: 0 2px; border-radius: 9999px;
+    border: 2px solid color-mix(in srgb, currentColor 25%, transparent); border-top-color: currentColor;
+    animation: spin .8s linear infinite;
+  }
+  @keyframes spin { to { transform: rotate(360deg); } }
+  @media (prefers-reduced-motion: reduce) { .trow .spin { animation-duration: 2.4s; } }
+  .trow .x {
+    flex: none; display: inline-flex; align-items: center; justify-content: center;
+    width: 20px; height: 20px; padding: 0; border: 0; border-radius: 9999px;
+    background: transparent; color: inherit; opacity: .6;
+    transition: background var(--t-state) var(--ease-state), opacity var(--t-state) var(--ease-state);
+  }
+  .trow:hover .x, .trow.active .x { opacity: 1; }
+  .trow .x:hover { background: color-mix(in srgb, currentColor 16%, transparent); }
+  .trow .x .ico { --s: 14px; }
   .row.drop-before { box-shadow: 0 -2px 0 var(--primary); }
   .row.drop-after { box-shadow: 0 2px 0 var(--primary); }
 
@@ -117,6 +156,7 @@
   }
   .tool:hover { background: var(--surface-container); }
   .tool .ico { --s: 15px; color: var(--primary); }
+  .tool.wide { grid-column: 1 / -1; justify-content: center; }
   #addBtn { width: 100%; padding: 8px 16px; }
 
   #handleCol { display: flex; align-items: center; padding: 0 6px 0 8px; }
@@ -142,8 +182,8 @@
         <div class="brand"><span class="dot"></span><h1 class="t-title">Accounts</h1></div>
         <div class="actions" id="headActions">
           <button class="icon-btn" id="findBtn" title="Find account (Ctrl+Shift+A)" aria-label="Find account"><span class="ico" data-icon="search"></span></button>
-          <button class="btn btn-tonal t-label-sm newchat" id="newChat" data-nav="new" title="New chat (Ctrl+N)" hidden>
-            <span class="ico" style="--s:16px" data-icon="add"></span><span>New chat</span>
+          <button class="btn btn-tonal t-label-sm newtab" id="newTab" title="New tab (Ctrl+T)">
+            <span class="ico" style="--s:16px" data-icon="add"></span><span>New tab</span>
           </button>
         </div>
         <span class="chip t-label-sm" id="editChip" hidden>Editing</span>
@@ -156,12 +196,12 @@
           <button class="icon-btn" data-nav="reload" title="Reload (Ctrl+R)" aria-label="Reload"><span class="ico" data-icon="refresh"></span></button>
           <button class="icon-btn" data-nav="home" title="Account start page (Alt+Home)" aria-label="Account start page"><span class="ico" data-icon="home"></span></button>
         </div>
-        <span class="kbd t-mono">Ctrl+L</span>
+        <span class="kbd t-mono muted" id="tabCount">1 tab</span>
       </div>
 
       <label class="addr">
         <span class="lead"><span class="ico" style="--s:16px" data-icon="language"></span></span>
-        <input id="address" class="field t-mono" placeholder="Search or enter address" aria-label="Address" spellcheck="false" autocomplete="off">
+        <input id="address" class="field t-mono" placeholder="Search or enter address" title="Ctrl+L" aria-label="Address" spellcheck="false" autocomplete="off">
       </label>
 
       <label class="addr" id="filterWrap" hidden>
@@ -180,6 +220,7 @@
           <button class="tool t-label-sm" data-chat="copy-md"><span class="ico" data-icon="markdown"></span><span>Markdown</span></button>
           <button class="tool t-label-sm" data-chat="copy-last"><span class="ico" data-icon="reply"></span><span>Last reply</span></button>
           <button class="tool t-label-sm" data-chat="save-md"><span class="ico" data-icon="download"></span><span>Save file</span></button>
+          <button class="tool wide t-label-sm" data-nav="new" title="New chat (Ctrl+N)"><span class="ico" data-icon="add"></span><span>New chat</span></button>
         </div>
       </div>
       <div id="addArea"></div>
@@ -197,6 +238,7 @@
 
 <script src="../shared/icons.js"></script>
 <script>
+  // Swatches in the edit card. Keep in sync with BADGE_COLORS in src/main/util.js.
   const PALETTE = [
     { name: 'Cobalt', hex: '#1D4ED8' },
     { name: 'Sky', hex: '#006591' },
@@ -233,12 +275,8 @@
     s.appendChild(makeIcon(name));
     return s;
   }
-  function autoColor(id) {
-    let h = 0;
-    for (const c of id) h = (h * 31 + c.charCodeAt(0)) % 997;
-    return PALETTE[h % PALETTE.length].hex;
-  }
-  const colorOf = (acc) => acc.color || autoColor(acc.id);
+  const colorOf = (acc) => acc.badge; // the main process picks the automatic colour
+  const plural = (n) => `${n} tab${n === 1 ? '' : 's'}`;
   function hostOf(u) {
     try { return new URL(u).hostname.replace(/^www\./, '') || 'Start page'; } catch { return 'Start page'; }
   }
@@ -250,7 +288,6 @@
     $('editChip').hidden = !editing;
     $('headActions').hidden = Boolean(editing);
     $('tools').hidden = !(state.tools && !busy);
-    $('newChat').hidden = !state.tools;
   }
 
   function labelled(text, input, cls) {
@@ -367,7 +404,9 @@
     top.firstChild.style.margin = '0';
 
     const slot = el('div', 'slot');
-    if (index < 9) slot.append(el('span', 'sc t-mono', '^' + (index + 1)));
+    // the active account shows its Ctrl+number shortcut, the others how many tabs they have
+    if (active && index < 9) slot.append(el('span', 'sc t-mono', '^' + (index + 1)));
+    else if (!active) slot.append(el('span', 'sc t-mono', plural(acc.tabs.length)));
     const pen = el('button', 'icon-btn sm pen');
     pen.type = 'button';
     pen.append(ico('edit', 14));
@@ -381,6 +420,7 @@
     meta.lastChild.style.margin = '0';
     row.append(avatar, meta);
 
+    if (index < 9) row.title = `Switch to ${acc.name} (Ctrl+${index + 1})`;
     row.onclick = () => api.switch(acc.id);
     meta.ondblclick = (e) => { e.stopPropagation(); startEdit(acc); };
     row.onkeydown = (e) => {
@@ -423,6 +463,49 @@
     return row;
   }
 
+  function tabRow(t, activeTab) {
+    const row = el('div', 'trow t-body-sm' + (t.id === activeTab ? ' active' : ''));
+    row.tabIndex = 0;
+    row.setAttribute('role', 'listitem');
+    row.title = t.url ? `${t.title}\n${t.url}` : t.title;
+
+    const lead = el('span', 'lead');
+    if (t.loading) lead.append(el('span', 'spin'));
+    else if (t.id === activeTab) lead.append(el('span', 'pdot'));
+    else lead.append(ico(t.chat ? 'chat_bubble' : 'language', 14));
+    lead.append(el('span', 'truncate', t.title));
+
+    const x = el('button', 'x');
+    x.type = 'button';
+    x.tabIndex = -1;
+    x.title = 'Close tab (Ctrl+W)';
+    x.setAttribute('aria-label', `Close ${t.title}`);
+    x.append(ico('close', 14));
+    x.onclick = (e) => { e.stopPropagation(); api.tabClose(t.id); };
+
+    row.append(lead, x);
+    row.onclick = () => api.tabSwitch(t.id);
+    row.onauxclick = (e) => { if (e.button === 1) api.tabClose(t.id); };
+    row.onkeydown = (e) => {
+      if (e.target !== row) return;
+      if (e.key === 'Enter') api.tabSwitch(t.id);
+      if (e.key === 'Delete') api.tabClose(t.id);
+    };
+    return row;
+  }
+
+  function accountGroup(acc, index) {
+    const row = accountRow(acc, index);
+    if (acc.id !== state.activeId || acc.tabs.length < 2) return row;
+    const group = el('div', 'group');
+    const tabs = el('div', 'tabs');
+    tabs.setAttribute('role', 'list');
+    tabs.setAttribute('aria-label', `${acc.name} tabs`);
+    acc.tabs.forEach((t) => tabs.append(tabRow(t, acc.activeTab)));
+    group.append(row, tabs);
+    return group;
+  }
+
   const matches = (acc, q) => !q || acc.name.toLowerCase().includes(q) || hostOf(acc.url).toLowerCase().includes(q);
 
   function render(force) {
@@ -434,7 +517,7 @@
     const q = query.trim().toLowerCase();
     state.accounts.forEach((acc, i) => {
       if (!matches(acc, q)) return;
-      list.append(editing && editing.id === acc.id ? editCard() : accountRow(acc, i));
+      list.append(editing && editing.id === acc.id ? editCard() : accountGroup(acc, i));
     });
     if (!list.children.length) list.append(el('p', 'empty t-body-sm', `No account matches "${query.trim()}".`));
 
@@ -528,6 +611,7 @@
   }
 
   document.querySelectorAll('[data-nav]').forEach((b) => { b.onclick = () => api.nav(b.dataset.nav); });
+  $('newTab').onclick = () => api.tabNew();
   document.querySelectorAll('[data-chat]').forEach((b) => { b.onclick = () => api.chat(b.dataset.chat); });
 
   handle.onclick = () => { openedByHover = false; api.toggleSidebar(); };
@@ -557,6 +641,7 @@
     handle.title = s.open ? 'Collapse sidebar (Ctrl+B)' : 'Show accounts (Ctrl+B)';
     const act = accountById(s.activeId);
     $('gripDot').style.background = act ? colorOf(act) : '';
+    $('tabCount').textContent = plural(act ? act.tabs.length : 1);
     if (document.activeElement !== address) address.value = s.url || '';
     if (!s.open) openedByHover = false;
     syncChrome();

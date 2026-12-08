@@ -54,10 +54,38 @@ test('older settings files get the new defaults filled in', () => {
 test('save then load round-trips', () => {
   const f = tmp();
   const data = {
-    accounts: [{ id: 'a', name: 'A', url: 'https://x.io/', color: '#1D4ED8', emoji: '🙂', zoom: 1.2 }],
+    accounts: [{
+      id: 'a', name: 'A', url: 'https://x.io/', color: '#1D4ED8', emoji: '🙂', zoom: 1.2,
+      tabs: [{ id: 't1', url: 'https://x.io/', title: 'Home' }, { id: 't2', url: '', title: '' }], activeTab: 't2',
+    }],
     activeId: 'a',
     settings: { ...DEFAULT_SETTINGS, sidebarOpen: false },
   };
   saveData(f, data);
   assert.deepEqual(loadData(f), data);
+});
+
+test('accounts saved before tabs existed get one tab on their start page', () => {
+  const f = tmp();
+  fs.writeFileSync(f, JSON.stringify({ accounts: [{ id: 'a', name: 'A', url: 'https://x.io/' }], activeId: 'a' }));
+  const a = loadData(f).accounts[0];
+  assert.equal(a.tabs.length, 1);
+  assert.equal(a.tabs[0].url, '');
+  assert.equal(a.activeTab, a.tabs[0].id);
+});
+
+test('saved tabs are cleaned: bad addresses dropped, duplicates removed, active tab repaired', () => {
+  const f = tmp();
+  const tabs = [
+    { id: 't1', url: 'javascript:alert(1)', title: 'x' },
+    { id: 't1', url: 'https://dup.example/', title: 'dup' },
+    { id: 't2', url: 'file:///etc/passwd', title: 'y' },
+    { id: 't3', url: 'https://ok.example/', title: 'z' },
+    null,
+    { url: 'https://no-id.example/' },
+  ];
+  fs.writeFileSync(f, JSON.stringify({ accounts: [{ id: 'a', name: 'A', url: '', tabs, activeTab: 'gone' }], activeId: 'a' }));
+  const a = loadData(f).accounts[0];
+  assert.deepEqual(a.tabs.map((t) => [t.id, t.url]), [['t1', ''], ['t2', ''], ['t3', 'https://ok.example/']]);
+  assert.equal(a.activeTab, 't1');
 });

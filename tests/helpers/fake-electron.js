@@ -12,18 +12,20 @@ function createFakeElectron() {
   const handlers = {};
 
   class FakeWebContents {
-    constructor() { this.url = ''; this.loaded = []; this.sent = []; this.scripts = []; this.listeners = {}; this.destroyed = false; }
+    constructor() { this.url = ''; this.title = ''; this.zoom = 1; this.loaded = []; this.sent = []; this.scripts = []; this.listeners = {}; this.destroyed = false; }
     on(name, fn) { (this.listeners[name] ||= []).push(fn); }
+    // Emit simulated navigation and loading events.
+    emit(name, ...args) { (this.listeners[name] || []).forEach((fn) => fn({}, ...args)); }
     setWindowOpenHandler(fn) { this.openHandler = fn; }
     loadURL(url) { this.url = url; this.loaded.push(['url', url]); return Promise.resolve(); }
     loadFile(file, opts) { this.url = 'file://' + file; this.loaded.push(['file', file, opts]); return Promise.resolve(); }
     getURL() { return this.url; }
-    getTitle() { return ''; }
+    getTitle() { return this.title; }
     isDestroyed() { return this.destroyed; }
     focus() {}
     close() { this.destroyed = true; }
     send(channel, payload) { this.sent.push([channel, payload]); }
-    setZoomFactor() {}
+    setZoomFactor(f) { this.zoom = f; }
     reload() {}
     openDevTools() {}
     executeJavaScript(code) { this.scripts.push(code); return Promise.resolve(undefined); }

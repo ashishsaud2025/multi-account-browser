@@ -1,0 +1,187 @@
+// Main-process integration tests for tabs.
+const test = require('node:test');
+const assert = require('node:assert/strict');
+const Module = require('module');
+const { createFakeElectron } = require('./helpers/fake-electron');
+
+const fake = createFakeElectron();
+const originalLoad = Module._load;
+Module._load = function (request, ...rest) {
+  return request === 'electron' ? fake.electron : originalLoad.call(this, request, ...rest);
+};
+
+const tick = (ms = 0) => new Promise((r) => setTimeout(r, ms));
+const call = (name, ...args) => fake.handlers[name](null, ...args);
+const tabbar = () => fake.log.views[2];
+const pages = () => fake.log.views.slice(3);
+const visible = () => pages().filter((v) => v.visible && !v.webContents.destroyed); // closed pages stay in the log
+const tabsState = () => call('tabs:get');
+const lastPushed = () => tabbar().webContents.sent.filter((s) => s[0] === 'tabs-state').at(-1)[1];
+const menuItem = (menu, label) => fake.log.menus.at(-1).find((m) => m.label === menu).submenu.find((i) => i.label === label);
+const lastToast = () => fake.log.views[1].webContents.scripts.at(-1) || '';
+
+test.before(async () => {
+  require('../src/main/index.js');
+  await tick(20);
+});
+test.after(() => { Module._load = originalLoad; });
+
+test('the tab strip sits across the top and the page starts below it', async () => {
+  assert.deepEqual(tabbar().bounds, { x: 0, y: 0, width: 1280, height: 52 });
+  assert.equal(pages()[0].bounds.y, 52);
+  const s = await tabsState();
+  assert.equal(s.tabs.length, 1);
+  assert.equal(s.activeTab, s.tabs[0].id);
+  assert.equal(s.tabs[0].title, 'New tab');
+});
+
+test('a new tab opens next to the current one and becomes the visible one', async () => {
+  const first = (await tabsState()).tabs[0].id;
+  await call('tabs:new');
+  const s = await tabsState();
+  assert.equal(s.tabs.length, 2);
+  assert.notEqual(s.activeTab, first);
+  assert.equal(pages().length, 2);
+  assert.equal(visible().length, 1);
+  assert.equal(visible()[0], pages()[1]);
+  assert.equal(lastPushed().tabs.length, 2); // the strip was told
+});
+
+test('switching tabs shows the right page and survives unknown ids', async () => {
+  const [a, b] = (await tabsState()).tabs.map((t) => t.id);
+  await call('tabs:switch', a);
+  assert.equal(visible()[0], pages()[0]);
+  await call('tabs:switch', 'nope');
+  assert.equal((await tabsState()).activeTab, a);
+  await call('tabs:switch', b);
+});
+
+test('titles and addresses follow the page, and the start page is saved as empty', async () => {
+  const wc = visible()[0].webContents;
+  wc.url = 'https://example.com/docs';
+  wc.title = 'Example Docs';
+  wc.emit('page-title-updated');
+  await tick(150);
+  assert.equal(lastPushed().tabs[1].title, 'Example Docs');
+  assert.equal((await call('accounts:get')).accounts[0].tabs[1].url, 'https://example.com/docs');
+
+  wc.url = 'file:///app/src/renderer/start/index.html';
+  wc.emit('did-navigate');
+  assert.equal((await call('accounts:get')).accounts[0].tabs[1].url, '');
+});
+
+test('the tab strip shows a loading state while a page loads', async () => {
+  const wc = visible()[0].webContents;
+  wc.emit('did-start-loading');
+  await tick(150);
+  assert.equal(lastPushed().tabs[1].loading, true);
+  wc.emit('did-stop-loading');
+  await tick(150);
+  assert.equal(lastPushed().tabs[1].loading, false);
+});
+
+test('links open tabs: foreground and background, but popups and odd schemes are handled apart', async () => {
+  const wc = visible()[0].webContents;
+  const before = (await tabsState()).tabs.length;
+
+  assert.equal(wc.openHandler({ url: 'https://a.example/', disposition: 'foreground-tab' }).action, 'deny');
+  let s = await tabsState();
+  assert.equal(s.tabs.length, before + 1);
+  assert.equal(s.tabs.find((t) => t.id === s.activeTab).url, 'https://a.example/');
+
+  const keep = s.activeTab;
+  const handler = visible()[0].webContents.openHandler;
+  handler({ url: 'https://b.example/', disposition: 'background-tab' });
+  s = await tabsState();
+  assert.equal(s.tabs.length, before + 2);
+  assert.equal(s.activeTab, keep); // stayed on the current tab
+  assert.equal(visible().length, 1);
+
+  assert.equal(handler({ url: 'https://login.example/', disposition: 'new-window' }).action, 'allow');
+  assert.equal(handler({ url: 'javascript:alert(1)', disposition: 'foreground-tab' }).action, 'deny');
+  assert.equal((await tabsState()).tabs.length, before + 2);
+});
+
+test('the menu has Tabs shortcuts that work', async () => {
+  const labels = fake.log.menus.at(-1).find((m) => m.label === 'Tabs').submenu.filter((i) => i.label).map((i) => [i.label, i.accelerator]);
+  assert.deepEqual(labels, [
+    ['New tab', 'CmdOrCtrl+T'], ['Close tab', 'CmdOrCtrl+W'], ['Next tab', 'Ctrl+Tab'], ['Previous tab', 'Ctrl+Shift+Tab'],
+  ]);
+  const start = (await tabsState()).activeTab;
+  menuItem('Tabs', 'Next tab').click();
+  const next = (await tabsState()).activeTab;
+  assert.notEqual(next, start);
+  menuItem('Tabs', 'Previous tab').click();
+  assert.equal((await tabsState()).activeTab, start);
+});
+
+test('zoom applies to every tab in the account', async () => {
+  menuItem('View', 'Zoom in').click();
+  const zooms = pages().map((v) => v.webContents.zoom);
+  assert.ok(zooms.length >= 3);
+  assert.ok(zooms.every((z) => Math.abs(z - 1.1) < 0.001), JSON.stringify(zooms));
+  menuItem('View', 'Reset zoom').click();
+});
+
+test('closing a tab removes its page; the active one hands over to a neighbour', async () => {
+  const s = await tabsState();
+  const n = s.tabs.length;
+  const closing = s.activeTab;
+  const idx = s.tabs.findIndex((t) => t.id === closing);
+  const view = pages()[idx];
+  await call('tabs:close', closing);
+  const after = await tabsState();
+  assert.equal(after.tabs.length, n - 1);
+  assert.ok(!after.tabs.some((t) => t.id === closing));
+  assert.equal(view.webContents.destroyed, true);
+  assert.ok(after.tabs.some((t) => t.id === after.activeTab));
+  assert.equal(visible().length, 1);
+});
+
+test('the last tab is never closed: it goes back to the start page', async () => {
+  while ((await tabsState()).tabs.length > 1) await call('tabs:close', (await tabsState()).activeTab);
+  const only = (await tabsState()).tabs[0];
+  const view = visible()[0];
+  const loads = view.webContents.loaded.length;
+  await call('tabs:close', only.id);
+  const s = await tabsState();
+  assert.equal(s.tabs.length, 1);
+  assert.equal(s.tabs[0].id, only.id);
+  assert.equal(view.webContents.loaded.length, loads + 1);
+  assert.equal(view.webContents.loaded.at(-1)[0], 'file');
+});
+
+test('reload on the error page retries the address that failed', async () => {
+  const wc = visible()[0].webContents;
+  wc.emit('did-fail-load', -105, 'ERR_NAME_NOT_RESOLVED', 'https://down.example/', true);
+  assert.equal(wc.loaded.at(-1)[0], 'file');
+  assert.equal(wc.loaded.at(-1)[2].query.url, 'https://down.example/');
+  wc.url = 'file:///app/src/renderer/error/index.html';
+  await call('nav:action', 'reload');
+  assert.deepEqual(wc.loaded.at(-1), ['url', 'https://down.example/']);
+});
+
+test('there is a limit on tabs per account, with a warning', async () => {
+  for (let i = 0; i < 40; i += 1) await call('tabs:new');
+  const s = await tabsState();
+  assert.equal(s.tabs.length, 30);
+  assert.match(lastToast(), /up to 30 tabs/);
+  assert.equal(lastPushed().maxTabs, 30);
+});
+
+test('each account has its own tabs, and removing an account closes all of them', async () => {
+  assert.equal(await call('accounts:add', 'Second', 'example.org'), true);
+  const s = await call('accounts:get');
+  const first = s.accounts[0];
+  const second = s.accounts[1];
+  assert.equal(second.tabs.length, 1);
+  assert.equal(first.tabs.length, 30);
+  assert.equal(lastPushed().account.name, 'Second');
+
+  const firstViews = pages().slice(0, first.tabs.length);
+  await call('accounts:remove', first.id); // the fake dialog answers "Remove"
+  const left = await call('accounts:get');
+  assert.equal(left.accounts.length, 1);
+  assert.equal(left.activeId, second.id);
+  assert.ok(firstViews.length > 0 && firstViews.every((v) => v.webContents.destroyed));
+});

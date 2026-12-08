@@ -16,4 +16,14 @@ function firstGrapheme(str) {
   return [...seg.segment(s)][0].segment;
 }
 
-module.exports = { newId, sleep, label, firstGrapheme };
+// Badge colours offered in the edit card. Accounts without a chosen colour get one of these, based on their id.
+const BADGE_COLORS = ['#1D4ED8', '#006591', '#B45309', '#15803D', '#BA1A1A'];
+
+function badgeColor(account) {
+  if (account.color) return account.color;
+  let h = 0;
+  for (const c of account.id) h = (h * 31 + c.charCodeAt(0)) % 997;
+  return BADGE_COLORS[h % BADGE_COLORS.length];
+}
+
+module.exports = { newId, sleep, label, firstGrapheme, badgeColor, BADGE_COLORS };

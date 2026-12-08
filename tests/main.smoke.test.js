@@ -17,7 +17,8 @@ const call = (name, ...args) => fake.handlers[name](null, ...args);
 const state = () => call('accounts:get');
 const sidebarView = () => fake.log.views[0];
 const toastView = () => fake.log.views[1];
-const pageViews = () => fake.log.views.slice(2);
+const tabbarView = () => fake.log.views[2];
+const pageViews = () => fake.log.views.slice(3); // one per tab that has been shown
 
 test.before(async () => {
   require('../src/main/index.js');
@@ -38,24 +39,25 @@ test('starts with one account on the start page, and builds the menu and tray', 
   assert.ok(file.endsWith(path.join('src', 'renderer', 'start', 'index.html')));
   assert.equal(opts.query.name, 'Account 1');
 
-  assert.deepEqual(fake.log.menus.at(-1).map((m) => m.label), ['Accounts', 'Navigate', 'Chat', 'View', 'Settings']);
+  assert.deepEqual(fake.log.menus.at(-1).map((m) => m.label), ['Accounts', 'Tabs', 'Navigate', 'Chat', 'View', 'Settings']);
   assert.ok(fake.log.trayMenus.length > 0);
 });
 
 test('every file the main process loads exists', () => {
   const win = fake.log.windows[0];
   assert.ok(fs.existsSync(win.opts.icon), 'window icon');
-  for (const v of [sidebarView(), toastView()]) {
+  for (const v of [sidebarView(), toastView(), tabbarView()]) {
     assert.ok(fs.existsSync(v.opts.webPreferences.preload), 'preload');
     const loaded = v.webContents.loaded[0][1];
     assert.ok(fs.existsSync(loaded), loaded);
   }
 });
 
-test('the sidebar starts transparent and full size, floating over a full-width page', () => {
+test('the sidebar starts transparent and full size, floating over a full-width page under the tab strip', () => {
   assert.equal(sidebarView().background, '#00000000');
   assert.deepEqual(sidebarView().bounds, { x: 0, y: 0, width: 330, height: 860 });
-  assert.deepEqual(pageViews()[0].bounds, { x: 0, y: 0, width: 1280, height: 860 });
+  assert.deepEqual(tabbarView().bounds, { x: 0, y: 0, width: 1280, height: 52 });
+  assert.deepEqual(pageViews()[0].bounds, { x: 0, y: 52, width: 1280, height: 808 });
 });
 
 test('adding an account opens it and validates the address', async () => {
@@ -99,7 +101,7 @@ test('reordering changes the order, and rejects lists that do not match', async 
 test('the address bar loads pages and turns words into a search', async () => {
   const s = await state();
   const idx = s.accounts.findIndex((x) => x.id === s.activeId);
-  const active = fake.log.views.slice(2).find((v) => v.visible);
+  const active = pageViews().find((v) => v.visible);
   await call('nav:go', 'hello world');
   assert.ok(active.webContents.loaded.at(-1)[1].startsWith('https://duckduckgo.com/?q=hello'));
   await call('nav:go', 'example.com/page');
@@ -117,7 +119,7 @@ test('chat tools are refused on sites without an adapter, with a warning toast',
 });
 
 test('chat tools turn on for claude.ai pages', async () => {
-  const active = fake.log.views.slice(2).find((v) => v.visible);
+  const active = pageViews().find((v) => v.visible);
   active.webContents.url = 'https://claude.ai/chat/abc';
   const s = await state();
   assert.equal(s.tools, true);
@@ -140,7 +142,7 @@ test('collapsing the sidebar slides, then shrinks the view to just the pill', as
 test('removing an account asks first, clears its data and closes its page', async () => {
   const s = await state();
   const victim = s.accounts[0].id;
-  const view = fake.log.views.slice(2)[s.accounts.findIndex((a) => a.id === victim) === 0 ? 0 : 1];
+  const view = pageViews()[s.accounts.findIndex((a) => a.id === victim) === 0 ? 0 : 1];
   await call('accounts:remove', victim);
   assert.equal(fake.log.dialogs.length, 1);
   assert.equal((await state()).accounts.length, 1);
@@ -163,5 +165,5 @@ test('settings and accounts were written to disk', async () => {
 });
 
 function active_url_reset() {
-  fake.log.views.slice(2).forEach((v) => { if (v.webContents.url.startsWith('https://claude.ai')) v.webContents.url = 'https://example.com/'; });
+  pageViews().forEach((v) => { if (v.webContents.url.startsWith('https://claude.ai')) v.webContents.url = 'https://example.com/'; });
 }
