@@ -14,8 +14,9 @@ Not affiliated with, or endorsed by, any website you open with it.
   the left edge. Collapsed, only the small pill stays on screen, so the page keeps its full width
 - Per-account start page, badge colour, emoji and zoom; drag accounts to reorder
 - Several tabs per account, in a strip across the top and nested under the active account in the
-  sidebar. `Ctrl+T` new tab, `Ctrl+W` close, `Ctrl+Tab` / `Ctrl+Shift+Tab` next and previous,
-  middle-click closes. Links that open in a new tab open here, inside the same account. Tabs are
+  sidebar. `Ctrl+T` asks for a URL or Google search, `Ctrl+W` closes a tab, and
+  `Ctrl+Tab` / `Ctrl+Shift+Tab` go to the next or previous tab. Middle-click closes a tab.
+  Links that open in a new tab open here, inside the same account. Tabs are
   remembered between runs and only load when you open them
 - Downloads with progress: a button in the tab strip shows the percentage while something
   downloads, and `Ctrl+J` opens the list (speed, time left, pause, resume, cancel, try again,
@@ -89,6 +90,7 @@ src/
   preload/            bridges between the pages and the main process
     sidebar.js
     tabs.js
+    new-tab.js
     downloads.js
     toast.js
   adapters/           optional per-site features
@@ -98,6 +100,7 @@ src/
     shared/             theme.css (design tokens, fonts), icons.js, format.js (sizes, times)
     sidebar/            the floating account sidebar
     tabs/               the tab strip across the top
+    new-tab/            URL or Google search prompt
     downloads/          the downloads list that opens under the strip
     start/              new-tab page for accounts without a start site
     error/              "can't reach this site" page

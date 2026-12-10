@@ -19,6 +19,8 @@ const tabsState = () => call('tabs:get');
 const lastPushed = () => tabbar().webContents.sent.filter((s) => s[0] === 'tabs-state').at(-1)[1];
 const menuItem = (menu, label) => fake.log.menus.at(-1).find((m) => m.label === menu).submenu.find((i) => i.label === label);
 const lastToast = () => fake.log.views[1].webContents.scripts.at(-1) || '';
+const promptWindow = () => fake.log.windows.at(-1);
+const answerPrompt = (action, text) => fake.handlers[`tabs:prompt-${action}`]({ sender: promptWindow().webContents }, text);
 
 test.before(async () => {
   require('../src/main/index.js');
@@ -38,12 +40,17 @@ test('the tab strip sits across the top and the page starts below it', async () 
 test('a new tab opens next to the current one and becomes the visible one', async () => {
   const first = (await tabsState()).tabs[0].id;
   await call('tabs:new');
+  assert.equal((await tabsState()).tabs.length, 1, 'waits for the prompt before opening a tab');
+  assert.equal(promptWindow().opts.parent, fake.log.windows[0]);
+  assert.equal(promptWindow().opts.modal, true);
+  await answerPrompt('submit', '  example.com/docs  ');
   const s = await tabsState();
   assert.equal(s.tabs.length, 2);
   assert.notEqual(s.activeTab, first);
   assert.equal(pages().length, 2);
   assert.equal(visible().length, 1);
   assert.equal(visible()[0], pages()[1]);
+  assert.equal(visible()[0].webContents.getURL(), 'https://example.com/docs');
   assert.equal(lastPushed().tabs.length, 2); // the strip was told
 });
 
@@ -161,8 +168,36 @@ test('reload on the error page retries the address that failed', async () => {
   assert.deepEqual(wc.loaded.at(-1), ['url', 'https://down.example/']);
 });
 
+test('Ctrl+T prompts and searches Google for text that is not an address', async () => {
+  menuItem('Tabs', 'New tab').click();
+  await answerPrompt('submit', '  two words & more  ');
+  assert.equal(visible()[0].webContents.getURL(), 'https://www.google.com/search?q=two+words+%26+more');
+  await call('tabs:close', (await tabsState()).activeTab);
+});
+
+test('cancelling the prompt does not open a tab', async () => {
+  const before = await tabsState();
+  await call('tabs:new');
+  const prompt = promptWindow();
+  await call('tabs:new');
+  assert.equal(promptWindow(), prompt, 'only one prompt opens');
+  await answerPrompt('submit', '  ');
+  assert.equal(prompt.isDestroyed(), false, 'blank text leaves the prompt open');
+  await fake.handlers['tabs:prompt-submit']({ sender: tabbar().webContents }, 'example.com');
+  assert.equal(prompt.isDestroyed(), false, 'only the prompt can submit');
+  await answerPrompt('cancel');
+  assert.equal(prompt.isDestroyed(), true);
+  assert.deepEqual(await tabsState(), before);
+});
+
 test('there is a limit on tabs per account, with a warning', async () => {
-  for (let i = 0; i < 40; i += 1) await call('tabs:new');
+  const wc = visible()[0].webContents;
+  for (let i = 0; i < 29; i += 1) {
+    wc.openHandler({ url: 'https://example.com/', disposition: 'background-tab' });
+  }
+  const windows = fake.log.windows.length;
+  await call('tabs:new');
+  assert.equal(fake.log.windows.length, windows, 'does not prompt if the account is full');
   const s = await tabsState();
   assert.equal(s.tabs.length, 30);
   assert.match(lastToast(), /up to 30 tabs/);
@@ -178,7 +213,7 @@ test('each account has its own tabs, and removing an account closes all of them'
   assert.equal(first.tabs.length, 30);
   assert.equal(lastPushed().account.name, 'Second');
 
-  const firstViews = pages().slice(0, first.tabs.length);
+  const firstViews = pages().filter((v) => v.opts.webPreferences.partition === `persist:acc-${first.id}`);
   await call('accounts:remove', first.id); // the fake dialog answers "Remove"
   const left = await call('accounts:get');
   assert.equal(left.accounts.length, 1);

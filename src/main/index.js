@@ -23,6 +23,7 @@ const { buildAppMenuTemplate, buildTrayTemplate } = require('./menu');
 const { createDownloads } = require('./downloads');
 
 let win, sidebar, tabbar, toastView, downloadsView, tray;
+let tabPrompt;
 let downloads;               // the download manager, created once the app is ready
 let downloadsOpen = false;   // is the downloads list showing?
 let downloadsHeight = 240;   // height the list asked for
@@ -491,14 +492,17 @@ function setAskDownload(value) {
   pushDownloads();
 }
 
+function canOpenTab(acc) {
+  if (!acc) return false;
+  if (acc.tabs.length < MAX_TABS) return true;
+  toast(`You can have up to ${MAX_TABS} tabs in one account. Close one first.`, 'warn');
+  return false;
+}
+
 // Insert after the supplied tab or append. An empty URL loads the account start page.
 function openTab(accountId, url = '', { activate = true, after = null } = {}) {
   const acc = accountById(accountId);
-  if (!acc) return null;
-  if (acc.tabs.length >= MAX_TABS) {
-    toast(`You can have up to ${MAX_TABS} tabs in one account. Close one first.`, 'warn');
-    return null;
-  }
+  if (!canOpenTab(acc)) return null;
   const tab = addTab(acc, url, after);
   if (activate) acc.activeTab = tab.id;
   save();
@@ -516,8 +520,50 @@ function openTab(accountId, url = '', { activate = true, after = null } = {}) {
 }
 
 function newTab() {
-  const t = activeTab();
-  openTab(activeId, '', { after: t && t.id });
+  if (tabPrompt) {
+    tabPrompt.window.focus();
+    return;
+  }
+  const acc = activeAccount();
+  if (!canOpenTab(acc)) return;
+  const prompt = new BrowserWindow({
+    parent: win,
+    modal: true,
+    show: false,
+    useContentSize: true,
+    width: 420,
+    height: 164,
+    resizable: false,
+    title: 'New tab',
+    backgroundColor: nativeTheme.shouldUseDarkColors ? '#1A1B23' : '#F3F2FE',
+    webPreferences: {
+      preload: preload('new-tab.js'),
+      contextIsolation: true,
+      nodeIntegration: false,
+    },
+  });
+  tabPrompt = { window: prompt, accountId: acc.id, after: activeTabOf(acc).id };
+  prompt.removeMenu();
+  prompt.once('closed', () => { tabPrompt = null; });
+  prompt.once('ready-to-show', () => prompt.show());
+  prompt.loadFile(renderer('new-tab', 'index.html')).catch(() => {
+    if (!prompt.isDestroyed()) prompt.close();
+  });
+}
+
+function submitTabPrompt(sender, input) {
+  if (!tabPrompt || sender !== tabPrompt.window.webContents || typeof input !== 'string') return;
+  const text = input.trim();
+  if (!text) return;
+  let url = toHttpUrl(text, { allowSearch: false });
+  if (!url) {
+    const search = new URL('https://www.google.com/search');
+    search.searchParams.set('q', text);
+    url = search.href;
+  }
+  const { window: prompt, accountId, after } = tabPrompt;
+  prompt.close();
+  openTab(accountId, url, { after });
 }
 
 function switchTab(tabId, { focus = true } = {}) {
@@ -756,6 +802,10 @@ ipcMain.handle('accounts:remove', (_e, id) => removeAccount(id));
 ipcMain.handle('accounts:reorder', (_e, ids) => reorderAccounts(ids));
 ipcMain.handle('tabs:get', () => stateForTabbar());
 ipcMain.handle('tabs:new', () => newTab());
+ipcMain.handle('tabs:prompt-submit', ({ sender }, input) => submitTabPrompt(sender, input));
+ipcMain.handle('tabs:prompt-cancel', ({ sender }) => {
+  if (tabPrompt && sender === tabPrompt.window.webContents) tabPrompt.window.close();
+});
 ipcMain.handle('tabs:switch', (_e, tabId, opts) => switchTab(tabId, opts));
 ipcMain.handle('tabs:close', (_e, tabId) => closeTab(tabId));
 ipcMain.handle('downloads:get', () => stateForDownloads());

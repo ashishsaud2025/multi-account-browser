@@ -42,17 +42,21 @@ function createFakeElectron() {
 
   class BrowserWindow {
     constructor(opts) {
-      this.opts = opts; this.children = []; this.title = ''; log.windows.push(this);
+      this.opts = opts; this.children = []; this.title = ''; this.listeners = {}; this.webContents = new FakeWebContents(); log.windows.push(this);
       this.contentView = {
         addChildView: (v) => { this.children = this.children.filter((c) => c !== v); this.children.push(v); },
         removeChildView: (v) => { this.children = this.children.filter((c) => c !== v); },
       };
     }
     on() {}
+    once(name, fn) { this.listeners[name] = fn; }
+    close() { this.webContents.close(); this.listeners.closed?.(); }
+    removeMenu() {}
+    loadFile(file) { return this.webContents.loadFile(file); }
     getContentSize() { return [1280, 860]; }
     getNormalBounds() { return { x: 0, y: 0, width: 1280, height: 860 }; }
     isMaximized() { return false; } isMinimized() { return false; } isFullScreen() { return false; }
-    isVisible() { return true; } isFocused() { return true; } isDestroyed() { return false; }
+    isVisible() { return true; } isFocused() { return true; } isDestroyed() { return this.webContents.isDestroyed(); }
     maximize() {} show() {} hide() {} focus() {} restore() {}
     setTitle(t) { this.title = t; }
   }

@@ -1,0 +1,36 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline' file:; script-src 'unsafe-inline' file:; font-src file:; form-action 'none'">
+<title>New tab</title>
+<link rel="stylesheet" href="../shared/theme.css">
+<style>
+  form { display: grid; gap: 10px; padding: 20px; }
+  .actions { display: flex; justify-content: flex-end; gap: 8px; }
+  .actions .btn { padding: 6px 16px; }
+</style>
+</head>
+<body>
+<form id="newTab">
+  <label class="t-title" for="destination">Enter a URL or search Google</label>
+  <input id="destination" class="field" type="text" placeholder="example.com or search terms" required autofocus autocomplete="off" spellcheck="false">
+  <div class="actions">
+    <button id="cancel" class="btn btn-quiet" type="button">Cancel</button>
+    <button class="btn btn-primary" type="submit">Open tab</button>
+  </div>
+</form>
+<script>
+  const input = document.getElementById('destination');
+  document.getElementById('newTab').onsubmit = (e) => {
+    e.preventDefault();
+    const text = input.value.trim();
+    if (text) newTabApi.submit(text);
+    else { input.value = ''; input.reportValidity(); }
+  };
+  document.getElementById('cancel').onclick = () => newTabApi.cancel();
+  document.addEventListener('keydown', (e) => { if (e.key === 'Escape') newTabApi.cancel(); });
+</script>
+</body>
+</html>
