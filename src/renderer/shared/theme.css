@@ -45,9 +45,9 @@
   --shadow-lg: 0 10px 30px rgba(26, 27, 35, .12);
 
   --ease-state: ease-out;
-  --ease-drawer: cubic-bezier(0.2, 0, 0, 1);
+  --ease-drawer: cubic-bezier(0.4, 0, 0.2, 1);
   --t-state: 120ms;
-  --t-drawer: 240ms;
+  --t-drawer: 300ms;
   --t-toast: 200ms;
 }
 

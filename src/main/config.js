@@ -13,7 +13,7 @@ module.exports = {
   SIDEBAR_VIEW_W: 330,
   HANDLE_COL_W: 42,
   PILL_BOX_H: 112,
-  SLIDE_MS: 260, // a little longer than the 240ms CSS slide
+  SLIDE_MS: 320, // a little longer than the 300ms CSS slide
 
   // Tab strip across the top of the window. Keep in sync with src/renderer/tabs/index.html:
   // 6px margin + 40px bar + 6px margin = 52px. The page view sits directly below it.

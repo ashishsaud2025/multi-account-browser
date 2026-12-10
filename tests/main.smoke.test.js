@@ -132,7 +132,7 @@ test('collapsing the sidebar slides, then shrinks the view to just the pill', as
   await call('sidebar:toggle');
   assert.equal((await state()).open, false);
   assert.equal(sidebarView().bounds.width, 330); // still full size while the CSS slide runs
-  await tick(320);
+  await tick(350);
   assert.deepEqual(sidebarView().bounds, { x: 0, y: 374, width: 42, height: 112 });
 
   await call('sidebar:set', true);

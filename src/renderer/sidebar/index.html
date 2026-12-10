@@ -9,16 +9,17 @@
   /* The page view is transparent: only the floating card and the pill handle are visible. */
   html, body { background: transparent; overflow: hidden; user-select: none; }
 
-  /* Open: the view is 330px wide. Closed: main shrinks the view to just the handle column,
-     and the media query below keeps the handle in place. Layout: 12 margin + 276 card + 42 handle column. */
+  /* Keep the same origin and transform in both view sizes so expanding the native view
+     doesn't reset the slide. Layout: 12 margin + 276 card + 42 handle column. */
   #shell {
-    position: absolute; top: 0; right: 0; bottom: 0; width: 330px;
+    position: absolute; top: 0; left: 0; bottom: 0; width: 330px;
     display: flex; align-items: stretch; padding: 12px 0 12px 12px;
     transition: transform var(--t-drawer) var(--ease-drawer);
   }
   html.closed #shell { transform: translateX(-288px); }
-  @media (max-width: 60px) {
-    #shell, html.closed #shell { transform: none !important; transition: none !important; }
+  html:not(.ready) #shell { visibility: hidden; transition: none; }
+  @media (prefers-reduced-motion: reduce) {
+    #shell { transition: none; }
   }
 
   #card {
@@ -650,7 +651,12 @@
 
   showAddButton();
   api.onState(apply);
-  api.get().then(apply);
+  api.get().then((s) => {
+    apply(s);
+    // Commit the saved position without animating before showing the sidebar.
+    $('shell').getBoundingClientRect();
+    document.documentElement.classList.add('ready');
+  });
 </script>
 </body>
 </html>
