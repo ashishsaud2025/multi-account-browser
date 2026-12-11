@@ -5,9 +5,11 @@ function toHttpUrl(input, { allowSearch }) {
   if (!t) return '';
   let candidate = t;
   if (!/^[a-z][a-z0-9+.-]*:\/\//i.test(t)) {
-    const local = /^localhost(:\d+)?([/?#]|$)/i.test(t) || /^\d{1,3}(\.\d{1,3}){3}(:\d+)?([/?#]|$)/.test(t);
+    const [authority] = t.split(/[/?#\\]/, 1);
+    const local = /^(?:localhost|\d{1,3}(?:\.\d{1,3}){3}|\[[\da-f:.]+\])(?::\d+)?$/i.test(authority);
     const schemeLike = /^[a-z][a-z0-9+.-]*:(?!\d+([/?#]|$))/i.test(t); // mailto:, javascript:, data: ...
-    const host = !/\s/.test(t) && !schemeLike && (local || /^[^\s/]+\.[^\s/]{2,}([/?#:]|$)/.test(t));
+    const host = !/\s/.test(t) && !schemeLike && !authority.includes('@')
+      && (local || /^[^:]+\.[^:]{2,}(?::\d+)?$/.test(authority));
     if (!host) return allowSearch ? `https://duckduckgo.com/?q=${encodeURIComponent(t)}` : '';
     candidate = (local ? 'http://' : 'https://') + t;
   }

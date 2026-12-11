@@ -8,11 +8,18 @@ const search = (s) => toHttpUrl(s, { allowSearch: true });
 test('adds https to bare domains', () => {
   assert.equal(open('example.com'), 'https://example.com/');
   assert.equal(open('example.com:8080/x'), 'https://example.com:8080/x');
+  assert.equal(open('example.com/path/@handle'), 'https://example.com/path/@handle');
 });
 
 test('uses http for localhost and IP addresses', () => {
   assert.equal(open('localhost:3000'), 'http://localhost:3000/');
   assert.equal(open('192.168.1.5:8080'), 'http://192.168.1.5:8080/');
+  assert.equal(open('[::1]:3000'), 'http://[::1]:3000/');
+});
+
+test('a bare email address is not a website address', () => {
+  assert.equal(open('user@example.com'), '');
+  assert.equal(search('user@example.com'), 'https://duckduckgo.com/?q=user%40example.com');
 });
 
 test('keeps full http(s) addresses', () => {
