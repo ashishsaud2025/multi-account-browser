@@ -232,6 +232,7 @@ function updateTitle() {
 
 function showActive(focusPage = true) {
   const acc = activeAccount();
+  if (tabPrompt && tabPrompt.accountId !== acc.id) tabPrompt.window.close();
   const tab = activeTabOf(acc);
   const view = ensureTabView(acc, tab);
   tabViews.forEach((v) => v.setVisible(v === view));

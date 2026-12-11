@@ -220,3 +220,15 @@ test('each account has its own tabs, and removing an account closes all of them'
   assert.equal(left.activeId, second.id);
   assert.ok(firstViews.length > 0 && firstViews.every((v) => v.webContents.destroyed));
 });
+
+test('switching accounts from the tray dismisses a pending new tab prompt', async () => {
+  assert.equal(await call('accounts:add', 'Third', ''), true);
+  const before = (await call('accounts:get')).accounts;
+  await call('tabs:new');
+  const prompt = promptWindow();
+  fake.log.trayMenus.at(-1).find((item) => item.label === 'Second').click();
+  assert.equal((await tabsState()).account.name, 'Second');
+  assert.equal(prompt.isDestroyed(), true);
+  await answerPrompt('submit', 'example.com');
+  assert.deepEqual((await call('accounts:get')).accounts, before);
+});
