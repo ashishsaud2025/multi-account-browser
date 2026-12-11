@@ -52,7 +52,7 @@ def dl_json(d):
     import re
     return re.sub(r'"(NOW-\d+)"', lambda m: "Date.now()-" + m.group(1)[4:], json.dumps(d))
 DL_STUB = ("window.dlApi = { get: () => Promise.resolve(%s), onState(){}, pause(){}, cancel(){}, retry(){}, remove(){}, show(){}, "
-           "clear(){}, openFolder(){}, resize(){}, hide(){} };") % dl_json(DOWNLOADS)
+           "clear(){}, openFolder(){}, hide(){} };") % dl_json(DOWNLOADS)
 TABS_STUB = ("window.tabsApi = { get: () => Promise.resolve(%s), onState(){}, switch(){}, new(){}, close(){}, toggleSidebar(){}, "
              "getDownloads: () => Promise.resolve(__DL__), onDownloads(){}, toggleDownloads(){} };") % json.dumps(TABBAR)
 BACKDROP = {"light": "#F3F2FE", "dark": "#11131B"}  # what the page behind the transparent sidebar looks like
@@ -97,8 +97,8 @@ with sync_playwright() as p:
             print(f"{scheme:5} tabs ({label}): problems={problems}")
             ctx.close()
 
-        # downloads list (as tall as its content, like in the app)
-        ctx, page, problems = new_page(472, 700)
+        # downloads list at its preferred size
+        ctx, page, problems = new_page(600, 460)
         page.add_init_script(DL_STUB)
         page.goto(PAGE("downloads"))
         page.add_style_tag(content=f"html{{background:{BACKDROP[scheme]} !important}}")

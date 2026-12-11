@@ -2,6 +2,7 @@
 const fs = require('fs');
 const os = require('os');
 const path = require('path');
+const { EventEmitter } = require('node:events');
 
 function createFakeElectron() {
   const appData = fs.mkdtempSync(path.join(os.tmpdir(), 'mab-appdata-'));
@@ -40,17 +41,16 @@ function createFakeElectron() {
     setBackgroundColor(c) { this.background = c; }
   }
 
-  class BrowserWindow {
+  class BrowserWindow extends EventEmitter {
     constructor(opts) {
-      this.opts = opts; this.children = []; this.title = ''; this.listeners = {}; this.webContents = new FakeWebContents(); log.windows.push(this);
+      super();
+      this.opts = opts; this.children = []; this.title = ''; this.webContents = new FakeWebContents(); log.windows.push(this);
       this.contentView = {
         addChildView: (v) => { this.children = this.children.filter((c) => c !== v); this.children.push(v); },
         removeChildView: (v) => { this.children = this.children.filter((c) => c !== v); },
       };
     }
-    on() {}
-    once(name, fn) { this.listeners[name] = fn; }
-    close() { this.webContents.close(); this.listeners.closed?.(); }
+    close() { this.webContents.close(); this.emit('closed'); }
     removeMenu() {}
     loadFile(file) { return this.webContents.loadFile(file); }
     getContentSize() { return [1280, 860]; }

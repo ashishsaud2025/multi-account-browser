@@ -20,9 +20,9 @@ module.exports = {
   TABBAR_H: 52,
   MAX_TABS: 30, // per account
 
-  // Downloads popover: 448px card + 12px of room for its shadow on each side.
-  // Keep in sync with src/renderer/downloads/index.html.
-  DL_VIEW_W: 472,
+  // Preferred downloads popover size, capped to the space in the main window.
+  DL_VIEW_W: 600,
+  DL_VIEW_H: 460,
 
   // Defaults for new and older settings files.
   DEFAULT_SETTINGS: {

@@ -9,7 +9,6 @@ contextBridge.exposeInMainWorld('dlApi', {
   show: (id) => ipcRenderer.invoke('downloads:show', id),
   clear: () => ipcRenderer.invoke('downloads:clear'),
   openFolder: () => ipcRenderer.invoke('downloads:folder'),
-  resize: (height) => ipcRenderer.invoke('downloads:resize', height),
   hide: () => ipcRenderer.invoke('downloads:hide'),
   onState: (cb) => ipcRenderer.on('downloads-state', (_e, s) => cb(s)),
 });

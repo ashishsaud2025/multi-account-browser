@@ -6,11 +6,11 @@
 <title>Downloads</title>
 <link rel="stylesheet" href="../shared/theme.css">
 <style>
-  /* The view is transparent and sized to its content by the main process (see layoutDownloads in index.js);
-     the padding leaves room for the card's shadow. */
+  /* The view is sized by the main process; the padding leaves room for the card's shadow. */
   html, body { background: transparent; overflow: hidden; user-select: none; }
-  #wrap { padding: 4px 12px 16px; }
-  #card { display: flex; flex-direction: column; overflow: hidden; border-color: color-mix(in srgb, var(--outline-variant) 60%, transparent); }
+  #wrap { height: 100%; padding: 4px 12px 16px; }
+  #card { height: 100%; display: flex; flex-direction: column; overflow: hidden; border-color: color-mix(in srgb, var(--outline-variant) 60%, transparent); }
+  header, footer { flex: none; }
 
   header { display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 12px 16px;
     border-bottom: 1px solid color-mix(in srgb, var(--outline-variant) 40%, transparent); }
@@ -21,12 +21,12 @@
   #clear { padding: 4px 12px; }
   #clear:disabled { opacity: .45; cursor: default; }
 
-  #list { display: flex; flex-direction: column; gap: 8px; padding: 12px; overflow-y: auto; max-height: calc(100vh - 130px); }
+  #list { flex: 1; min-height: 0; display: flex; flex-direction: column; gap: 8px; padding: 12px; overflow-y: auto; }
   .empty { display: flex; flex-direction: column; align-items: center; gap: 8px; padding: 28px 16px; color: var(--on-surface-variant); text-align: center; }
   .empty .ico { --s: 28px; color: var(--outline); }
   .empty p { margin: 0; }
 
-  .dl { display: flex; flex-direction: column; gap: 8px; padding: 12px; border-radius: 16px;
+  .dl { flex: none; display: flex; flex-direction: column; gap: 8px; padding: 12px; border-radius: 16px;
     background: var(--surface-low); border: 1px solid color-mix(in srgb, var(--outline-variant) 40%, transparent); }
   .dl.active { background: color-mix(in srgb, var(--secondary-container) 40%, transparent); border-color: color-mix(in srgb, var(--primary) 25%, transparent); }
   .top { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
@@ -217,9 +217,6 @@
   $('folder').onclick = () => dlApi.openFolder();
   document.addEventListener('keydown', (e) => { if (e.key === 'Escape') dlApi.hide(); });
   setInterval(render, 30000); // "5m ago" becomes "6m ago"
-
-  // tell the main process how tall the card is, so the view is exactly that big
-  new ResizeObserver(() => dlApi.resize(Math.ceil($('wrap').getBoundingClientRect().height))).observe($('wrap'));
 
   dlApi.onState(apply);
   dlApi.get().then(apply);

@@ -50,20 +50,22 @@ test('Ctrl+J opens it under the tab strip at the right edge, on top, and gives i
   menuItem('View', 'Downloads').click();
   assert.ok(win().children.includes(popover()));
   assert.equal(win().children.at(-1), popover());
-  assert.deepEqual(popover().bounds, { x: 1280 - 472, y: 46, width: 472, height: 240 });
+  assert.deepEqual(popover().bounds, { x: 680, y: 46, width: 600, height: 460 });
   assert.equal(pushed(tabbar()).open, true);
   assert.equal(pushed(popover()).open, true);
 });
 
-test('the list is as tall as its content asks, within the window', async () => {
-  await call('downloads:resize', 300);
-  assert.equal(popover().bounds.height, 300);
-  await call('downloads:resize', 5000);
-  assert.equal(popover().bounds.height, 860 - 52 - 8);
-  await call('downloads:resize', 'tall');             // not a number: ignored
-  assert.equal(popover().bounds.height, 860 - 52 - 8);
-  await call('downloads:resize', 20);                 // never tiny
-  assert.equal(popover().bounds.height, 120);
+test('the open panel fits inside a smaller browser window and grows back on resize', () => {
+  const getContentSize = win().getContentSize;
+  try {
+    win().getContentSize = () => [700, 440];
+    win().emit('resize');
+    assert.deepEqual(popover().bounds, { x: 100, y: 46, width: 600, height: 386 });
+  } finally {
+    win().getContentSize = getContentSize;
+    win().emit('resize');
+  }
+  assert.equal(popover().bounds.height, 460);
 });
 
 test('clicking elsewhere closes it, and the same click on the button does not reopen it', async () => {

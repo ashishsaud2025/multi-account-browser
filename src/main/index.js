@@ -9,7 +9,7 @@ const fs = require('fs');
 const os = require('os');
 
 const {
-  APP_NAME, SIDEBAR_VIEW_W, HANDLE_COL_W, PILL_BOX_H, SLIDE_MS, TABBAR_H, MAX_TABS, DL_VIEW_W, DEFAULT_SETTINGS,
+  APP_NAME, SIDEBAR_VIEW_W, HANDLE_COL_W, PILL_BOX_H, SLIDE_MS, TABBAR_H, MAX_TABS, DL_VIEW_W, DL_VIEW_H, DEFAULT_SETTINGS,
   asset, renderer, preload,
 } = require('./config');
 const { newId, label, firstGrapheme, badgeColor } = require('./util');
@@ -26,7 +26,6 @@ let win, sidebar, tabbar, toastView, downloadsView, tray;
 let tabPrompt;
 let downloads;               // the download manager, created once the app is ready
 let downloadsOpen = false;   // is the downloads list showing?
-let downloadsHeight = 240;   // height the list asked for
 let downloadsBlurAt = 0;     // when it last closed because it lost focus (see toggleDownloads)
 const downloadsHooked = new Set(); // account ids whose session already reports downloads
 let accounts = [];
@@ -428,12 +427,13 @@ function pushDownloads(snapshot) {
   });
 }
 
-// The list hangs under the strip at the right edge, as tall as its content (the page reports that)
+// The panel hangs under the strip at the right edge. Only its list scrolls.
 function layoutDownloads() {
   const [w, h] = win.getContentSize();
+  const y = TABBAR_H - 6;
   const width = Math.min(DL_VIEW_W, Math.max(0, w - 8));
-  const height = Math.min(Math.max(downloadsHeight, 120), Math.max(160, h - TABBAR_H - 8));
-  downloadsView.setBounds({ x: Math.max(0, w - width), y: TABBAR_H - 6, width, height });
+  const height = Math.min(DL_VIEW_H, Math.max(0, h - y - 8));
+  downloadsView.setBounds({ x: w - width, y, width, height });
 }
 
 function showDownloads() {
@@ -820,11 +820,6 @@ ipcMain.handle('downloads:remove', (_e, id) => downloads.remove(String(id)));
 ipcMain.handle('downloads:clear', () => downloads.clearFinished());
 ipcMain.handle('downloads:show', (_e, id) => showInFolder(String(id)));
 ipcMain.handle('downloads:folder', () => openDownloadFolder());
-ipcMain.handle('downloads:resize', (_e, height) => {
-  if (!Number.isFinite(height)) return;
-  downloadsHeight = Math.round(height);
-  if (downloadsOpen) layoutDownloads();
-});
 ipcMain.handle('sidebar:toggle', () => setSidebarOpen(!settings.sidebarOpen));
 ipcMain.handle('sidebar:set', (_e, open) => setSidebarOpen(Boolean(open), { focus: false }));
 ipcMain.handle('chat:action', (_e, action) => chatAction(action));
