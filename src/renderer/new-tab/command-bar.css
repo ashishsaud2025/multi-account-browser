@@ -23,6 +23,23 @@ html, body { background: transparent; overflow: hidden; }
 .account-chip { min-width: 0; max-width: 24%; background: var(--secondary-container); color: var(--on-secondary-container); }
 .dot { flex: none; width: 8px; height: 8px; border-radius: 50%; background: var(--badge, var(--primary)); }
 .key { border: 0; background: var(--surface-container); color: var(--on-surface-variant); flex: none; }
+.quick-actions {
+  display: flex; flex-wrap: wrap; gap: 4px; align-items: center; padding: 8px 16px; flex: none;
+  background: var(--surface-low); border-bottom: 1px solid color-mix(in srgb, var(--outline-variant) 40%, transparent);
+}
+.pill {
+  display: inline-flex; align-items: center; gap: 4px; padding: 4px 12px; border-radius: 9999px;
+  background: var(--surface-lowest); border: 1px solid color-mix(in srgb, var(--outline-variant) 50%, transparent);
+}
+.pill:hover, .account-choice:hover { background: var(--surface-container); border-color: var(--outline-variant); }
+.pill .ico { --s: 15px; color: var(--primary); }
+#chooser { min-height: 0; overflow: auto; padding: 8px 16px 12px; }
+#chooser p { margin: 0 0 4px; }
+#accountChoices { display: grid; gap: 4px; margin-bottom: 8px; }
+.account-choice {
+  display: flex; align-items: center; gap: 8px; border: 1px solid transparent; border-radius: 12px;
+  padding: 6px 10px; text-align: left; background: var(--surface-low);
+}
 #suggestions { display: flex; flex-direction: column; gap: 4px; overflow: auto; min-height: 0; padding: 8px; }
 .suggestion {
   width: 100%; display: flex; align-items: center; gap: 12px; flex: none; text-align: left;

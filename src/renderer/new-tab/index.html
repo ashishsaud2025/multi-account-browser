@@ -17,9 +17,19 @@
         aria-expanded="true" aria-controls="suggestions" aria-autocomplete="list"
         placeholder="Search Google or enter a website address..." autofocus autocomplete="off" spellcheck="false">
       <span class="account-chip" id="accountChip" hidden><span class="dot"></span><span id="accountName" class="t-label-sm truncate"></span></span>
-      <button type="button" id="cancel" class="key t-mono" aria-label="Close new tab dialog">Esc</button>
+      <button type="button" id="cancel" class="key t-mono" tabindex="-1" aria-label="Close new tab dialog">Esc</button>
+    </div>
+    <div id="quickActions" class="quick-actions" role="group" aria-label="Quick actions" hidden>
+      <button type="button" id="claudeAction" class="pill t-label-sm" hidden><span class="ico" data-icon="chat_bubble" aria-hidden="true"></span>Claude new chat</button>
+      <button type="button" id="homeAction" class="pill t-label-sm"><span class="ico" data-icon="home" aria-hidden="true"></span>Account start page</button>
+      <button type="button" id="otherAccount" class="pill t-label-sm" aria-controls="chooser" aria-expanded="false" hidden><span class="ico" data-icon="person_add" aria-hidden="true"></span>Open in another account</button>
     </div>
     <div id="suggestions" role="listbox" aria-label="URLs and search suggestions"></div>
+    <div id="chooser" hidden>
+      <p class="t-label-lg">Choose an account</p>
+      <div id="accountChoices" role="group" aria-label="Other accounts"></div>
+      <button type="button" class="pill t-label-sm" id="backToPalette">Back</button>
+    </div>
     <p id="status" class="t-body-sm" role="status" hidden></p>
     <footer class="footer t-body-sm">
       <span>Up / Down to navigate</span><span>Enter to open</span>

@@ -580,10 +580,38 @@ function submitTabPrompt(sender, input) {
   if (!isTabPrompt(sender)) return;
   const destination = resolveTabDestination(input);
   if (!destination) return;
-  const { accountId, after } = tabPrompt;
-  if (!canOpenTab(accountById(accountId))) return;
+  return openPromptDestination(accountById(tabPrompt.accountId), destination);
+}
+
+function openPromptDestination(acc, destination) {
+  if (!acc) return { ok: false, message: 'That account is no longer available.' };
+  if (acc.tabs.length >= MAX_TABS) return { ok: false, message: `${acc.name} has ${MAX_TABS} tabs. Close one first.` };
+  const otherAccount = acc.id !== tabPrompt.accountId;
+  const after = otherAccount ? activeTabOf(acc).id : tabPrompt.after;
   closeTabPrompt(false);
-  openTab(accountId, destination.url, { after });
+  const tab = openTab(acc.id, destination.url, { after });
+  if (otherAccount) switchTab(tab.id);
+  return { ok: true };
+}
+
+function claudeQuickAction(acc) {
+  const adapter = adapterFor(acc.url || currentUrl());
+  return adapter?.id === 'claude' ? adapter.newChatUrl : '';
+}
+
+function runTabPromptAction(sender, action, payload) {
+  if (!isTabPrompt(sender)) return;
+  const acc = accountById(tabPrompt.accountId);
+  if (action === 'home') return openPromptDestination(acc, { url: '', query: null });
+  if (action === 'claude') {
+    const url = claudeQuickAction(acc);
+    if (url) return openPromptDestination(acc, { url, query: null });
+  }
+  if (action === 'other-account' && payload?.accountId !== acc.id) {
+    const target = accountById(payload?.accountId);
+    return openPromptDestination(target, resolveTabDestination(payload?.text) || { url: '', query: null });
+  }
+  return { ok: false, message: 'That action is not available.' };
 }
 
 function switchTab(tabId, { focus = true } = {}) {
@@ -823,9 +851,14 @@ ipcMain.handle('accounts:reorder', (_e, ids) => reorderAccounts(ids));
 ipcMain.handle('tabs:get', () => stateForTabbar());
 ipcMain.handle('tabs:new', () => newTab());
 ipcMain.handle('tabs:prompt-get', ({ sender }) => {
-  if (isTabPrompt(sender)) return { account: paletteAccount(accountById(tabPrompt.accountId)) };
+  if (!isTabPrompt(sender)) return;
+  const acc = accountById(tabPrompt.accountId);
+  return { account: paletteAccount(acc), quickActions: {
+    claude: Boolean(claudeQuickAction(acc)), otherAccounts: accounts.filter((a) => a !== acc).map(paletteAccount),
+  } };
 });
 ipcMain.handle('tabs:prompt-submit', ({ sender }, input) => submitTabPrompt(sender, input));
+ipcMain.handle('tabs:prompt-action', ({ sender }, action, payload) => runTabPromptAction(sender, action, payload));
 ipcMain.handle('tabs:prompt-cancel', ({ sender }) => {
   if (isTabPrompt(sender)) closeTabPrompt();
 });
