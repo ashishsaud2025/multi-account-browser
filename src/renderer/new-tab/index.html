@@ -6,31 +6,28 @@
 <meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline' file:; script-src 'unsafe-inline' file:; font-src file:; form-action 'none'">
 <title>New tab</title>
 <link rel="stylesheet" href="../shared/theme.css">
-<style>
-  form { display: grid; gap: 10px; padding: 20px; }
-  .actions { display: flex; justify-content: flex-end; gap: 8px; }
-  .actions .btn { padding: 6px 16px; }
-</style>
+<link rel="stylesheet" href="command-bar.css">
 </head>
 <body>
-<form id="newTab">
-  <label class="t-title" for="destination">Enter a URL or search Google</label>
-  <input id="destination" class="field" type="text" placeholder="example.com or search terms" required autofocus autocomplete="off" spellcheck="false">
-  <div class="actions">
-    <button id="cancel" class="btn btn-quiet" type="button">Cancel</button>
-    <button class="btn btn-primary" type="submit">Open tab</button>
-  </div>
-</form>
-<script>
-  const input = document.getElementById('destination');
-  document.getElementById('newTab').onsubmit = (e) => {
-    e.preventDefault();
-    const text = input.value.trim();
-    if (text) newTabApi.submit(text);
-    else { input.value = ''; input.reportValidity(); }
-  };
-  document.getElementById('cancel').onclick = () => newTabApi.cancel();
-  document.addEventListener('keydown', (e) => { if (e.key === 'Escape') newTabApi.cancel(); });
-</script>
+<main id="scrim">
+  <section class="palette" role="dialog" aria-modal="true" aria-label="Open new tab">
+    <div class="input-row">
+      <span class="ico lead" data-icon="search" aria-hidden="true"></span>
+      <input id="destination" type="text" role="combobox" aria-label="Search Google or enter a website address"
+        aria-expanded="true" aria-controls="suggestions" aria-autocomplete="list"
+        placeholder="Search Google or enter a website address..." autofocus autocomplete="off" spellcheck="false">
+      <span class="account-chip" id="accountChip" hidden><span class="dot"></span><span id="accountName" class="t-label-sm truncate"></span></span>
+      <button type="button" id="cancel" class="key t-mono" aria-label="Close new tab dialog">Esc</button>
+    </div>
+    <div id="suggestions" role="listbox" aria-label="URLs and search suggestions"></div>
+    <p id="status" class="t-body-sm" role="status" hidden></p>
+    <footer class="footer t-body-sm">
+      <span>Up / Down to navigate</span><span>Enter to open</span>
+      <span class="session t-mono">Isolated session</span>
+    </footer>
+  </section>
+</main>
+<script src="../shared/icons.js"></script>
+<script src="command-bar.js"></script>
 </body>
 </html>
