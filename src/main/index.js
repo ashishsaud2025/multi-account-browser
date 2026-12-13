@@ -100,6 +100,7 @@ function toast(msg, kind = 'ok') {
   toastView.setBounds({ x: Math.round((w - tw) / 2), y: h - th - 16, width: tw, height: th });
   toastView.webContents.executeJavaScript(`show(${JSON.stringify(msg)}, ${JSON.stringify(kind)})`).catch(() => {});
   win.contentView.addChildView(toastView); // top of the stack
+  if (tabPrompt) win.contentView.addChildView(tabPrompt.view);
   clearTimeout(toastTimer);
   toastTimer = setTimeout(hideToast, 2800);
 }
@@ -115,6 +116,7 @@ function hideToast() {
 function raiseOverlays() {
   win.contentView.addChildView(sidebar);
   if (downloadsOpen) win.contentView.addChildView(downloadsView);
+  if (tabPrompt) win.contentView.addChildView(tabPrompt.view);
 }
 
 // Keeps a tab's saved address and title in step with what its page shows.
@@ -220,6 +222,7 @@ function layout() {
   const page = { x: 0, y: TABBAR_H, width: w, height: Math.max(0, h - TABBAR_H) };
   tabViews.forEach((v) => v.setBounds(page));
   if (downloadsOpen) layoutDownloads();
+  if (tabPrompt) tabPrompt.view.setBounds({ x: 0, y: 0, width: w, height: h });
 }
 
 function updateTitle() {
@@ -232,13 +235,13 @@ function updateTitle() {
 
 function showActive(focusPage = true) {
   const acc = activeAccount();
-  if (tabPrompt && tabPrompt.accountId !== acc.id) tabPrompt.window.close();
+  if (tabPrompt && tabPrompt.accountId !== acc.id) closeTabPrompt(false);
   const tab = activeTabOf(acc);
   const view = ensureTabView(acc, tab);
   tabViews.forEach((v) => v.setVisible(v === view));
   updateTitle();
   layout();
-  if (focusPage) view.webContents.focus();
+  if (focusPage && !tabPrompt) view.webContents.focus();
 }
 
 function disposeTab(tabId) {
@@ -438,6 +441,7 @@ function layoutDownloads() {
 }
 
 function showDownloads() {
+  closeTabPrompt(false);
   downloadsOpen = true;
   layoutDownloads();
   win.contentView.addChildView(downloadsView);
@@ -522,49 +526,64 @@ function openTab(accountId, url = '', { activate = true, after = null } = {}) {
 
 function newTab() {
   if (tabPrompt) {
-    tabPrompt.window.focus();
+    tabPrompt.view.webContents.focus();
     return;
   }
   const acc = activeAccount();
   if (!canOpenTab(acc)) return;
-  const prompt = new BrowserWindow({
-    parent: win,
-    modal: true,
-    show: false,
-    useContentSize: true,
-    width: 420,
-    height: 164,
-    resizable: false,
-    title: 'New tab',
-    backgroundColor: nativeTheme.shouldUseDarkColors ? '#1A1B23' : '#F3F2FE',
+  const previousFocus = [sidebar.webContents, tabbar.webContents, activeWc()].find((wc) => wc?.isFocused());
+  hideDownloads();
+  const view = new WebContentsView({
     webPreferences: {
       preload: preload('new-tab.js'),
       contextIsolation: true,
       nodeIntegration: false,
     },
   });
-  tabPrompt = { window: prompt, accountId: acc.id, after: activeTabOf(acc).id };
-  prompt.removeMenu();
-  prompt.once('closed', () => { tabPrompt = null; });
-  prompt.once('ready-to-show', () => prompt.show());
-  prompt.loadFile(renderer('new-tab', 'index.html')).catch(() => {
-    if (!prompt.isDestroyed()) prompt.close();
+  tabPrompt = { view, accountId: acc.id, after: activeTabOf(acc).id, previousFocus };
+  view.setBackgroundColor('#00000000');
+  win.contentView.addChildView(view);
+  layout();
+  view.webContents.focus();
+  view.webContents.loadFile(renderer('new-tab', 'index.html')).catch(() => {
+    if (tabPrompt?.view === view) closeTabPrompt();
   });
 }
 
-function submitTabPrompt(sender, input) {
-  if (!tabPrompt || sender !== tabPrompt.window.webContents || typeof input !== 'string') return;
-  const text = input.trim();
-  if (!text) return;
-  let url = toHttpUrl(text, { allowSearch: false });
-  if (!url) {
-    const search = new URL('https://www.google.com/search');
-    search.searchParams.set('q', text);
-    url = search.href;
+function closeTabPrompt(restoreFocus = true) {
+  if (!tabPrompt) return;
+  const { view, previousFocus } = tabPrompt;
+  tabPrompt = null;
+  if (!win.isDestroyed()) win.contentView.removeChildView(view);
+  if (!view.webContents.isDestroyed()) view.webContents.close();
+  if (restoreFocus && !win.isDestroyed()) {
+    const target = previousFocus && !previousFocus.isDestroyed() ? previousFocus : activeWc();
+    target?.focus();
   }
-  const { window: prompt, accountId, after } = tabPrompt;
-  prompt.close();
-  openTab(accountId, url, { after });
+}
+
+const isTabPrompt = (sender) => Boolean(tabPrompt && sender === tabPrompt.view.webContents);
+const paletteAccount = (acc) => ({ id: acc.id, name: acc.name, badge: badgeColor(acc) });
+
+function resolveTabDestination(input) {
+  if (typeof input !== 'string') return null;
+  const text = input.trim();
+  if (!text) return null;
+  const url = toHttpUrl(text, { allowSearch: false });
+  if (url) return { url, query: null };
+  const search = new URL('https://www.google.com/search');
+  search.searchParams.set('q', text);
+  return { url: search.href, query: text };
+}
+
+function submitTabPrompt(sender, input) {
+  if (!isTabPrompt(sender)) return;
+  const destination = resolveTabDestination(input);
+  if (!destination) return;
+  const { accountId, after } = tabPrompt;
+  if (!canOpenTab(accountById(accountId))) return;
+  closeTabPrompt(false);
+  openTab(accountId, destination.url, { after });
 }
 
 function switchTab(tabId, { focus = true } = {}) {
@@ -803,9 +822,12 @@ ipcMain.handle('accounts:remove', (_e, id) => removeAccount(id));
 ipcMain.handle('accounts:reorder', (_e, ids) => reorderAccounts(ids));
 ipcMain.handle('tabs:get', () => stateForTabbar());
 ipcMain.handle('tabs:new', () => newTab());
+ipcMain.handle('tabs:prompt-get', ({ sender }) => {
+  if (isTabPrompt(sender)) return { account: paletteAccount(accountById(tabPrompt.accountId)) };
+});
 ipcMain.handle('tabs:prompt-submit', ({ sender }, input) => submitTabPrompt(sender, input));
 ipcMain.handle('tabs:prompt-cancel', ({ sender }) => {
-  if (tabPrompt && sender === tabPrompt.window.webContents) tabPrompt.window.close();
+  if (isTabPrompt(sender)) closeTabPrompt();
 });
 ipcMain.handle('tabs:switch', (_e, tabId, opts) => switchTab(tabId, opts));
 ipcMain.handle('tabs:close', (_e, tabId) => closeTab(tabId));
@@ -903,6 +925,8 @@ function createWindow() {
   win.on('move', trackBounds);
   win.on('maximize', trackBounds);
   win.on('unmaximize', trackBounds);
+  win.on('hide', () => closeTabPrompt(false));
+  win.on('closed', () => closeTabPrompt(false));
 
   win.on('close', (e) => {
     if (!quitting && settings.closeToTray && tray) {

@@ -1,0 +1,48 @@
+const test = require('node:test');
+const assert = require('node:assert/strict');
+const fs = require('node:fs');
+const path = require('node:path');
+const { JSDOM } = require('jsdom');
+
+const dir = path.join(__dirname, '../src/renderer/new-tab');
+async function palette(overrides = {}) {
+  const events = [];
+  const html = fs.readFileSync(path.join(dir, 'index.html'), 'utf8');
+  const dom = new JSDOM(html, { runScripts: 'outside-only' });
+  const { window } = dom;
+  window.newTabApi = {
+    get: async () => ({ account: { id: 'a', name: 'Work Test', badge: '#0037B0' } }),
+    submit: (text) => events.push(['submit', text]),
+    cancel: () => events.push(['cancel']),
+    ...overrides,
+  };
+  for (const script of window.document.scripts) {
+    window.eval(script.src ? fs.readFileSync(path.join(dir, script.getAttribute('src')), 'utf8') : script.textContent);
+  }
+  await new Promise(setImmediate);
+  const input = window.document.querySelector('input');
+  const key = (key, options) => input.dispatchEvent(new window.KeyboardEvent('keydown', { key, bubbles: true, cancelable: true, ...options }));
+  return { window, document: window.document, input, key, events };
+}
+
+test('the command bar shows the real account and submits typed text, but not during IME composition', async (t) => {
+  const ui = await palette();
+  t.after(() => ui.window.close());
+  assert.match(ui.document.body.textContent, /Work Test/);
+  assert.equal(ui.document.activeElement, ui.input);
+  ui.input.value = 'two words';
+  ui.key('Enter', { isComposing: true });
+  assert.deepEqual(ui.events, []);
+  ui.key('Enter');
+  assert.deepEqual(ui.events, [['submit', 'two words']]);
+});
+
+test('Escape and scrim clicks both cancel; a click in the card does not', async (t) => {
+  const ui = await palette();
+  t.after(() => ui.window.close());
+  ui.document.querySelector('[role="dialog"]').click();
+  assert.deepEqual(ui.events, []);
+  ui.document.querySelector('#scrim').click();
+  ui.key('Escape');
+  assert.deepEqual(ui.events, [['cancel'], ['cancel']]);
+});

@@ -23,7 +23,8 @@ function createFakeElectron() {
     getURL() { return this.url; }
     getTitle() { return this.title; }
     isDestroyed() { return this.destroyed; }
-    focus() {}
+    focus() { log.focused = this; }
+    isFocused() { return log.focused === this; }
     close() { this.destroyed = true; }
     send(channel, payload) { this.sent.push([channel, payload]); }
     setZoomFactor(f) { this.zoom = f; }

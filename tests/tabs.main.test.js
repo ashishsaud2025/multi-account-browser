@@ -13,13 +13,13 @@ Module._load = function (request, ...rest) {
 const tick = (ms = 0) => new Promise((r) => setTimeout(r, ms));
 const call = (name, ...args) => fake.handlers[name](null, ...args);
 const tabbar = () => fake.log.views[2];
-const pages = () => fake.log.views.slice(4);
+const pages = () => fake.log.views.slice(4).filter((v) => v.opts.webPreferences.partition);
 const visible = () => pages().filter((v) => v.visible && !v.webContents.destroyed); // closed pages stay in the log
 const tabsState = () => call('tabs:get');
 const lastPushed = () => tabbar().webContents.sent.filter((s) => s[0] === 'tabs-state').at(-1)[1];
 const menuItem = (menu, label) => fake.log.menus.at(-1).find((m) => m.label === menu).submenu.find((i) => i.label === label);
 const lastToast = () => fake.log.views[1].webContents.scripts.at(-1) || '';
-const promptWindow = () => fake.log.windows.at(-1);
+const promptWindow = () => fake.log.views.filter((v) => v.opts.webPreferences.preload?.endsWith('new-tab.js')).at(-1);
 const answerPrompt = (action, text) => fake.handlers[`tabs:prompt-${action}`]({ sender: promptWindow().webContents }, text);
 
 test.before(async () => {
@@ -41,8 +41,9 @@ test('a new tab opens next to the current one and becomes the visible one', asyn
   const first = (await tabsState()).tabs[0].id;
   await call('tabs:new');
   assert.equal((await tabsState()).tabs.length, 1, 'waits for the prompt before opening a tab');
-  assert.equal(promptWindow().opts.parent, fake.log.windows[0]);
-  assert.equal(promptWindow().opts.modal, true);
+  assert.equal(fake.log.windows[0].children.at(-1), promptWindow());
+  assert.deepEqual(promptWindow().bounds, { x: 0, y: 0, width: 1280, height: 860 });
+  assert.equal((await answerPrompt('get')).account.name, 'Account 1');
   await answerPrompt('submit', '  example.com/docs  ');
   const s = await tabsState();
   assert.equal(s.tabs.length, 2);
@@ -182,11 +183,20 @@ test('cancelling the prompt does not open a tab', async () => {
   await call('tabs:new');
   assert.equal(promptWindow(), prompt, 'only one prompt opens');
   await answerPrompt('submit', '  ');
-  assert.equal(prompt.isDestroyed(), false, 'blank text leaves the prompt open');
+  assert.equal(prompt.webContents.isDestroyed(), false, 'blank text leaves the prompt open');
   await fake.handlers['tabs:prompt-submit']({ sender: tabbar().webContents }, 'example.com');
-  assert.equal(prompt.isDestroyed(), false, 'only the prompt can submit');
+  assert.equal(prompt.webContents.isDestroyed(), false, 'only the prompt can submit');
+  assert.equal(await fake.handlers['tabs:prompt-get']({ sender: tabbar().webContents }), undefined);
+  const win = fake.log.windows[0];
+  const getContentSize = win.getContentSize;
+  win.getContentSize = () => [760, 510];
+  win.emit('resize');
+  assert.deepEqual(prompt.bounds, { x: 0, y: 0, width: 760, height: 510 });
+  win.getContentSize = getContentSize;
+  win.emit('resize');
   await answerPrompt('cancel');
-  assert.equal(prompt.isDestroyed(), true);
+  assert.equal(prompt.webContents.isDestroyed(), true);
+  assert.ok(!win.children.includes(prompt));
   assert.deepEqual(await tabsState(), before);
 });
 
@@ -195,9 +205,9 @@ test('there is a limit on tabs per account, with a warning', async () => {
   for (let i = 0; i < 29; i += 1) {
     wc.openHandler({ url: 'https://example.com/', disposition: 'background-tab' });
   }
-  const windows = fake.log.windows.length;
+  const previousPrompt = promptWindow();
   await call('tabs:new');
-  assert.equal(fake.log.windows.length, windows, 'does not prompt if the account is full');
+  assert.equal(promptWindow(), previousPrompt, 'does not prompt if the account is full');
   const s = await tabsState();
   assert.equal(s.tabs.length, 30);
   assert.match(lastToast(), /up to 30 tabs/);
@@ -228,7 +238,7 @@ test('switching accounts from the tray dismisses a pending new tab prompt', asyn
   const prompt = promptWindow();
   fake.log.trayMenus.at(-1).find((item) => item.label === 'Second').click();
   assert.equal((await tabsState()).account.name, 'Second');
-  assert.equal(prompt.isDestroyed(), true);
+  assert.equal(prompt.webContents.isDestroyed(), true);
   await answerPrompt('submit', 'example.com');
   assert.deepEqual((await call('accounts:get')).accounts, before);
 });
