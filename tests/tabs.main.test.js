@@ -20,7 +20,7 @@ const lastPushed = () => tabbar().webContents.sent.filter((s) => s[0] === 'tabs-
 const menuItem = (menu, label) => fake.log.menus.at(-1).find((m) => m.label === menu).submenu.find((i) => i.label === label);
 const lastToast = () => fake.log.views[1].webContents.scripts.at(-1) || '';
 const promptWindow = () => fake.log.views.filter((v) => v.opts.webPreferences.preload?.endsWith('new-tab.js')).at(-1);
-const answerPrompt = (action, text) => fake.handlers[`tabs:prompt-${action}`]({ sender: promptWindow().webContents }, text);
+const answerPrompt = (action, ...args) => fake.handlers[`tabs:prompt-${action}`]?.({ sender: promptWindow().webContents }, ...args);
 
 test.before(async () => {
   require('../src/main/index.js');
@@ -241,4 +241,33 @@ test('switching accounts from the tray dismisses a pending new tab prompt', asyn
   assert.equal(prompt.webContents.isDestroyed(), true);
   await answerPrompt('submit', 'example.com');
   assert.deepEqual((await call('accounts:get')).accounts, before);
+});
+
+test('quick actions open Home and the Claude adapter in new tabs', async () => {
+  assert.equal(await call('accounts:add', 'Work Claude', 'claude.ai'), true);
+  await call('tabs:new');
+  assert.equal((await answerPrompt('get')).quickActions?.claude, true);
+  assert.equal((await answerPrompt('action', 'home')).ok, true);
+  assert.equal(visible()[0].webContents.getURL(), 'https://claude.ai/');
+  await call('tabs:new');
+  assert.equal((await answerPrompt('action', 'claude', { text: 'example.com' })).ok, true);
+  assert.equal(visible()[0].webContents.getURL(), 'https://claude.ai/new');
+  assert.equal((await tabsState()).tabs.length, 3);
+});
+
+test('quick action opens typed text in the chosen account without switching on a full target', async () => {
+  const origin = (await tabsState()).account;
+  const target = (await call('accounts:get')).accounts.find((a) => a.name === 'Third');
+  await call('tabs:new');
+  assert.equal((await answerPrompt('action', 'other-account', { accountId: target.id, text: 'example.net/docs' }))?.ok, true);
+  assert.equal((await tabsState()).account.id, target.id);
+  assert.equal(visible()[0].webContents.getURL(), 'https://example.net/docs');
+  const handler = visible()[0].webContents.openHandler;
+  for (let i = 0; i < 28; i += 1) handler({ url: 'https://example.net/', disposition: 'background-tab' });
+  await call('accounts:switch', origin.id);
+  await call('tabs:new');
+  assert.equal((await answerPrompt('action', 'other-account', { accountId: target.id, text: 'keep this draft' })).ok, false);
+  assert.equal((await tabsState()).account.id, origin.id);
+  assert.equal(promptWindow().webContents.isDestroyed(), false);
+  await answerPrompt('cancel');
 });

@@ -1,6 +1,9 @@
 const $ = (id) => document.getElementById(id);
 const input = $('destination');
 const suggestions = $('suggestions');
+const chooser = $('chooser');
+const accountChoices = $('accountChoices');
+const otherAccount = $('otherAccount');
 let account;
 let rows = [];
 let selected = 0;
@@ -17,12 +20,47 @@ function setStatus(message = '') {
   $('status').hidden = !message;
 }
 
+async function perform(operation) {
+  setStatus();
+  try {
+    const result = await operation();
+    if (result?.ok === false) setStatus(result.message);
+  } catch {
+    setStatus('Could not open the tab. Try again.');
+  }
+}
+
 function submitInput() {
-  if (input.value.trim()) newTabApi.submit(input.value.trim());
+  if (input.value.trim()) perform(() => newTabApi.submit(input.value.trim()));
   else {
     setStatus('Enter a website address or a Google search.');
     input.focus();
   }
+}
+
+function toggleChooser(open) {
+  chooser.hidden = !open;
+  suggestions.hidden = open;
+  input.setAttribute('aria-expanded', String(!open));
+  otherAccount.setAttribute('aria-expanded', String(open));
+  setStatus();
+  (open ? accountChoices.firstElementChild : otherAccount)?.focus();
+}
+
+function initQuickActions({ claude, otherAccounts }) {
+  $('quickActions').hidden = false;
+  $('claudeAction').hidden = !claude;
+  otherAccount.hidden = otherAccounts.length === 0;
+  accountChoices.replaceChildren(...otherAccounts.map((target) => {
+    const option = document.createElement('button');
+    option.type = 'button';
+    option.className = 'account-choice t-label-lg';
+    const dot = span('dot');
+    dot.style.setProperty('--badge', target.badge);
+    option.append(dot, span('truncate', target.name));
+    option.onclick = () => perform(() => newTabApi.runAction('other-account', { accountId: target.id, text: input.value }));
+    return option;
+  }));
 }
 
 function renderRows(extra = []) {
@@ -63,15 +101,36 @@ function selectRow(index, scroll = false) {
 
 $('scrim').onclick = (e) => { if (e.target === e.currentTarget) newTabApi.cancel(); };
 $('cancel').onclick = () => newTabApi.cancel();
+$('claudeAction').onclick = () => perform(() => newTabApi.runAction('claude'));
+$('homeAction').onclick = () => perform(() => newTabApi.runAction('home'));
+otherAccount.onclick = () => toggleChooser(chooser.hidden);
+$('backToPalette').onclick = () => toggleChooser(false);
+accountChoices.addEventListener('keydown', (e) => {
+  if (e.key !== 'ArrowDown' && e.key !== 'ArrowUp') return;
+  const buttons = [...accountChoices.children];
+  const i = buttons.indexOf(document.activeElement);
+  if (i < 0) return;
+  e.preventDefault();
+  buttons[(i + (e.key === 'ArrowDown' ? 1 : -1) + buttons.length) % buttons.length].focus();
+});
 document.addEventListener('keydown', (e) => {
   if (e.isComposing || e.keyCode === 229) return;
   if (e.key === 'Escape') {
     e.preventDefault();
-    newTabApi.cancel();
+    if (chooser.hidden) newTabApi.cancel();
+    else toggleChooser(false);
+  } else if (e.key === 'Tab') {
+    const tabbable = [...document.querySelectorAll('input, button')].filter((el) => el.tabIndex >= 0 && !el.disabled && !el.closest('[hidden]'));
+    const first = tabbable[0];
+    const last = tabbable.at(-1);
+    if (e.shiftKey ? document.activeElement === first : document.activeElement === last) {
+      e.preventDefault();
+      (e.shiftKey ? last : first).focus();
+    }
   }
 });
 input.addEventListener('keydown', (e) => {
-  if (e.isComposing || e.keyCode === 229) return;
+  if (e.isComposing || e.keyCode === 229 || !chooser.hidden) return;
   if (e.key === 'ArrowDown' || e.key === 'ArrowUp') {
     e.preventDefault();
     selectRow(selected + (e.key === 'ArrowDown' ? 1 : -1), true);
@@ -90,5 +149,6 @@ newTabApi.get().then((state) => {
   $('accountName').textContent = account.name;
   $('accountChip').style.setProperty('--badge', account.badge);
   $('accountChip').hidden = false;
+  if (state.quickActions) initQuickActions(state.quickActions);
   renderRows();
 });

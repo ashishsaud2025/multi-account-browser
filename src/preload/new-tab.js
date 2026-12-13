@@ -3,5 +3,6 @@ const { contextBridge, ipcRenderer } = require('electron');
 contextBridge.exposeInMainWorld('newTabApi', {
   get: () => ipcRenderer.invoke('tabs:prompt-get'),
   submit: (text) => ipcRenderer.invoke('tabs:prompt-submit', text),
+  runAction: (action, payload) => ipcRenderer.invoke('tabs:prompt-action', action, payload),
   cancel: () => ipcRenderer.invoke('tabs:prompt-cancel'),
 });

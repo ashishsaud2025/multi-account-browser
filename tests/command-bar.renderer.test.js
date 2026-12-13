@@ -46,3 +46,28 @@ test('Escape and scrim clicks both cancel; a click in the card does not', async 
   ui.key('Escape');
   assert.deepEqual(ui.events, [['cancel'], ['cancel']]);
 });
+
+test('quick-action pills let you pick an account and Escape back to the unchanged draft', async (t) => {
+  const requests = [];
+  const ui = await palette({
+    get: async () => ({ account: { id: 'a', name: 'Work Test', badge: '#0037B0' }, quickActions: {
+      claude: true, otherAccounts: [{ id: 'b', name: 'Personal Test', badge: '#006591' }],
+    } }),
+    runAction: async (...args) => { requests.push(args); return { ok: false, message: 'Account is full' }; },
+  });
+  t.after(() => ui.window.close());
+  assert.equal(ui.document.querySelector('#claudeAction')?.tabIndex, 0);
+  const other = ui.document.querySelector('#otherAccount');
+  ui.input.value = 'keep this draft';
+  other.click();
+  assert.equal(ui.document.activeElement.textContent.trim(), 'Personal Test');
+  ui.document.activeElement.click();
+  await new Promise(setImmediate);
+  assert.deepEqual(JSON.parse(JSON.stringify(requests)), [['other-account', { accountId: 'b', text: 'keep this draft' }]]);
+  assert.match(ui.document.querySelector('#status').textContent, /Account is full/);
+  ui.key('Escape');
+  assert.equal(ui.document.querySelector('#chooser').hidden, true);
+  assert.equal(ui.document.activeElement, other);
+  assert.equal(ui.input.value, 'keep this draft');
+  assert.deepEqual(ui.events, []);
+});
