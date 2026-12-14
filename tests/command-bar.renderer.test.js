@@ -85,3 +85,15 @@ test('recent URL results can be selected with the arrow keys and opened with Ent
   ui.key('Enter');
   assert.deepEqual(ui.events, [['submit', 'https://example.com/docs']]);
 });
+
+test('a past search runs as a search even if it resembles a website address', async (t) => {
+  const queries = [];
+  const ui = await palette({ history: async () => ({ urls: [], searches: [{ query: 'example.edu', searchedAt: Date.now() }] }),
+    search: (query) => queries.push(query),
+  });
+  t.after(() => ui.window.close());
+  const row = [...ui.document.querySelectorAll('[role="option"]')].find((option) => option.textContent.includes('Past search'));
+  assert.ok(row, 'displays the history result as a search');
+  row.click();
+  assert.deepEqual(queries, ['example.edu']);
+});

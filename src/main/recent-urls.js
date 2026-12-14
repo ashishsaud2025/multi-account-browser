@@ -1,7 +1,4 @@
-const fs = require('node:fs');
-
-const MAX_VISITS = 60;
-const MAX_RESULTS = 5;
+const { loadHistoryFile, MAX_ENTRIES, MAX_RESULTS } = require('./palette-history-file');
 
 function historyUrl(input) {
   if (typeof input !== 'string' || input.length > 4096) return '';
@@ -14,25 +11,11 @@ function historyUrl(input) {
 }
 
 function createRecentUrls(file, { now = Date.now } = {}) {
-  const accounts = new Map();
   const cleanTitle = (title) => typeof title === 'string' ? title.trim().slice(0, 200) : '';
-  try {
-    for (const [id, list] of Object.entries(JSON.parse(fs.readFileSync(file, 'utf8')))) {
-      if (!Array.isArray(list)) continue;
-      const rows = list.slice(0, MAX_VISITS).flatMap((row) => {
-        const url = historyUrl(row?.url);
-        return url && Number.isFinite(row.visitedAt) ? [{ url, title: cleanTitle(row.title), visitedAt: row.visitedAt }] : [];
-      });
-      if (rows.length) accounts.set(id, rows);
-    }
-  } catch { /* history may not have been created yet */ }
-
-  function save() {
-    try {
-      fs.writeFileSync(`${file}.tmp`, JSON.stringify(Object.fromEntries(accounts)));
-      fs.renameSync(`${file}.tmp`, file);
-    } catch { /* keep this session's history usable if the disk write fails */ }
-  }
+  const { accounts, save, removeAccount } = loadHistoryFile(file, (row) => {
+    const url = historyUrl(row?.url);
+    if (url && Number.isFinite(row.visitedAt)) return { url, title: cleanTitle(row.title), visitedAt: row.visitedAt };
+  });
 
   function record(id, entry) {
     const url = historyUrl(entry.url);
@@ -40,7 +23,7 @@ function createRecentUrls(file, { now = Date.now } = {}) {
     const rows = accounts.get(id) || [];
     const old = rows.find((row) => row.url === url);
     const row = { url, title: cleanTitle(entry.title) || old?.title || '', visitedAt: now() };
-    accounts.set(id, [row, ...rows.filter((item) => item.url !== url)].slice(0, MAX_VISITS));
+    accounts.set(id, [row, ...rows.filter((item) => item.url !== url)].slice(0, MAX_ENTRIES));
     save();
   }
 
@@ -60,7 +43,6 @@ function createRecentUrls(file, { now = Date.now } = {}) {
       .slice(0, MAX_RESULTS).map((row) => ({ ...row }));
   }
 
-  function removeAccount(id) { if (accounts.delete(id)) save(); }
   return { record, retitle, find, removeAccount };
 }
 

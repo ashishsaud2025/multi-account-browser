@@ -22,10 +22,11 @@ const { readFullChat, asText, asMarkdown, lastReply, safeName } = require('./cha
 const { buildAppMenuTemplate, buildTrayTemplate } = require('./menu');
 const { createDownloads } = require('./downloads');
 const { createRecentUrls } = require('./recent-urls');
+const { createPastSearches } = require('./past-searches');
 
 let win, sidebar, tabbar, toastView, downloadsView, tray;
 let tabPrompt;
-let recentUrls;
+let recentUrls, pastSearches;
 let downloads;               // the download manager, created once the app is ready
 let downloadsOpen = false;   // is the downloads list showing?
 let downloadsBlurAt = 0;     // when it last closed because it lost focus (see toggleDownloads)
@@ -426,6 +427,7 @@ async function removeAccount(id) {
 
   accounts = accounts.filter((a) => a.id !== id);
   recentUrls.removeAccount(id);
+  pastSearches.removeAccount(id);
   if (activeId === id) activeId = accounts[0].id;
   save();
   showActive();
@@ -587,9 +589,15 @@ function resolveTabDestination(input) {
   if (!text) return null;
   const url = toHttpUrl(text, { allowSearch: false });
   if (url) return { url, query: null };
+  return googleSearch(text);
+}
+
+function googleSearch(input) {
+  const query = typeof input === 'string' ? input.trim() : '';
+  if (!query) return null;
   const search = new URL('https://www.google.com/search');
-  search.searchParams.set('q', text);
-  return { url: search.href, query: text };
+  search.searchParams.set('q', query);
+  return { url: search.href, query };
 }
 
 function submitTabPrompt(sender, input) {
@@ -606,6 +614,7 @@ function openPromptDestination(acc, destination) {
   const after = otherAccount ? activeTabOf(acc).id : tabPrompt.after;
   closeTabPrompt(false);
   const tab = openTab(acc.id, destination.url, { after });
+  if (destination.query) pastSearches.record(acc.id, destination.query);
   if (otherAccount) switchTab(tab.id);
   return { ok: true };
 }
@@ -874,9 +883,16 @@ ipcMain.handle('tabs:prompt-get', ({ sender }) => {
   } };
 });
 ipcMain.handle('tabs:prompt-submit', ({ sender }, input) => submitTabPrompt(sender, input));
+ipcMain.handle('tabs:prompt-search', ({ sender }, input) => {
+  if (!isTabPrompt(sender)) return;
+  const destination = googleSearch(input);
+  if (destination) return openPromptDestination(accountById(tabPrompt.accountId), destination);
+});
 ipcMain.handle('tabs:prompt-action', ({ sender }, action, payload) => runTabPromptAction(sender, action, payload));
 ipcMain.handle('tabs:prompt-history', ({ sender }, text) => {
-  if (isTabPrompt(sender)) return { urls: recentUrls.find(tabPrompt.accountId, text) };
+  if (!isTabPrompt(sender)) return;
+  const { accountId } = tabPrompt;
+  return { urls: recentUrls.find(accountId, text), searches: pastSearches.find(accountId, text) };
 });
 ipcMain.handle('tabs:prompt-cancel', ({ sender }) => {
   if (isTabPrompt(sender)) closeTabPrompt();
@@ -1011,6 +1027,7 @@ if (!app.requestSingleInstanceLock()) {
   app.whenReady().then(() => {
     loadAll();
     recentUrls = createRecentUrls(path.join(app.getPath('userData'), 'recent-urls.json'));
+    pastSearches = createPastSearches(path.join(app.getPath('userData'), 'past-searches.json'));
     downloads = createDownloads({
       dir: downloadDir,
       ask: () => settings.askDownloadLocation,
