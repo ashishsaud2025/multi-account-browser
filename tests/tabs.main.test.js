@@ -271,3 +271,23 @@ test('quick action opens typed text in the chosen account without switching on a
   assert.equal(promptWindow().webContents.isDestroyed(), false);
   await answerPrompt('cancel');
 });
+
+test('the palette suggests successful visits from the active account only', async () => {
+  const origin = (await tabsState()).account;
+  const wc = visible()[0].webContents;
+  wc.url = 'https://example.org/reference';
+  wc.title = 'Reference Manual';
+  wc.emit('did-navigate', wc.url, 200);
+  wc.url = 'https://example.org/failure';
+  wc.title = 'Reference Error';
+  wc.emit('did-navigate', wc.url, 404);
+  await call('tabs:new');
+  assert.deepEqual((await answerPrompt('history', 'reference'))?.urls.map(({ title }) => title), ['Reference Manual']);
+  assert.equal(await fake.handlers['tabs:prompt-history']({ sender: tabbar().webContents }, ''), undefined);
+  await answerPrompt('cancel');
+  await call('accounts:add', 'Fresh History', '');
+  await call('tabs:new');
+  assert.deepEqual((await answerPrompt('history', 'reference')).urls, []);
+  await answerPrompt('cancel');
+  await call('accounts:switch', origin.id);
+});

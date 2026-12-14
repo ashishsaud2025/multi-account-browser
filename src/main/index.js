@@ -21,9 +21,11 @@ const { createPermissions } = require('./permissions');
 const { readFullChat, asText, asMarkdown, lastReply, safeName } = require('./chat');
 const { buildAppMenuTemplate, buildTrayTemplate } = require('./menu');
 const { createDownloads } = require('./downloads');
+const { createRecentUrls } = require('./recent-urls');
 
 let win, sidebar, tabbar, toastView, downloadsView, tray;
 let tabPrompt;
+let recentUrls;
 let downloads;               // the download manager, created once the app is ready
 let downloadsOpen = false;   // is the downloads list showing?
 let downloadsBlurAt = 0;     // when it last closed because it lost focus (see toggleDownloads)
@@ -147,6 +149,7 @@ function ensureTabView(acc, tab) {
   const wc = view.webContents;
   tabViews.set(tab.id, view);
   const isActive = () => activeTab()?.id === tab.id;
+  let recordablePage = false;
 
   // Links: popups (login windows) stay in this account's session; everything else opens a tab
   wc.setWindowOpenHandler(({ url, disposition }) => {
@@ -178,6 +181,7 @@ function ensureTabView(acc, tab) {
   wc.on('did-finish-load', () => {
     const a = accountById(acc.id);
     if (a) wc.setZoomFactor(a.zoom || 1);
+    if (a && recordablePage) recentUrls.retitle(a.id, { url: wc.getURL(), title: wc.getTitle() });
   });
 
   wc.on('did-start-loading', () => { loadingTabs.add(tab.id); schedulePush(); });
@@ -190,9 +194,20 @@ function ensureTabView(acc, tab) {
     if (isActive()) updateTitle();
     schedulePush();
   };
-  wc.on('did-navigate', onNav);
-  wc.on('did-navigate-in-page', onNav);
-  wc.on('page-title-updated', onNav);
+  wc.on('did-navigate', (_e, url, status) => {
+    recordablePage = isHttp(url) && status < 400;
+    if (recordablePage && accountById(acc.id)) recentUrls.record(acc.id, { url, title: wc.getTitle() });
+    onNav();
+  });
+  wc.on('did-navigate-in-page', (_e, url, isMainFrame) => {
+    if (!isMainFrame) return;
+    if (recordablePage && accountById(acc.id)) recentUrls.record(acc.id, { url, title: wc.getTitle() });
+    onNav();
+  });
+  wc.on('page-title-updated', () => {
+    if (recordablePage && accountById(acc.id)) recentUrls.retitle(acc.id, { url: wc.getURL(), title: wc.getTitle() });
+    onNav();
+  });
 
   // Offline / failed load: show a retry page instead of a blank view
   wc.on('did-fail-load', (_e, code, desc, url, isMainFrame) => {
@@ -410,6 +425,7 @@ async function removeAccount(id) {
   } catch { /* ignore */ }
 
   accounts = accounts.filter((a) => a.id !== id);
+  recentUrls.removeAccount(id);
   if (activeId === id) activeId = accounts[0].id;
   save();
   showActive();
@@ -859,6 +875,9 @@ ipcMain.handle('tabs:prompt-get', ({ sender }) => {
 });
 ipcMain.handle('tabs:prompt-submit', ({ sender }, input) => submitTabPrompt(sender, input));
 ipcMain.handle('tabs:prompt-action', ({ sender }, action, payload) => runTabPromptAction(sender, action, payload));
+ipcMain.handle('tabs:prompt-history', ({ sender }, text) => {
+  if (isTabPrompt(sender)) return { urls: recentUrls.find(tabPrompt.accountId, text) };
+});
 ipcMain.handle('tabs:prompt-cancel', ({ sender }) => {
   if (isTabPrompt(sender)) closeTabPrompt();
 });
@@ -991,6 +1010,7 @@ if (!app.requestSingleInstanceLock()) {
 
   app.whenReady().then(() => {
     loadAll();
+    recentUrls = createRecentUrls(path.join(app.getPath('userData'), 'recent-urls.json'));
     downloads = createDownloads({
       dir: downloadDir,
       ask: () => settings.askDownloadLocation,
