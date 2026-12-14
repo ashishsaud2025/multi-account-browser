@@ -291,3 +291,23 @@ test('the palette suggests successful visits from the active account only', asyn
   await answerPrompt('cancel');
   await call('accounts:switch', origin.id);
 });
+
+test('the palette remembers only submitted Google searches in their destination account', async () => {
+  const origin = (await tabsState()).account;
+  const target = (await call('accounts:get')).accounts.find((a) => a.name === 'Fresh History');
+  await call('tabs:new');
+  await answerPrompt('history', 'draft never submitted');
+  await answerPrompt('submit', 'example.edu');
+  await call('tabs:new');
+  assert.deepEqual((await answerPrompt('history', 'draft never submitted')).searches, []);
+  assert.deepEqual((await answerPrompt('history', 'example.edu')).searches, []);
+  await answerPrompt('action', 'other-account', { accountId: target.id, text: 'private search terms' });
+  await call('tabs:new');
+  assert.equal((await answerPrompt('history', 'private')).searches[0].query, 'private search terms');
+  await answerPrompt('search', 'example.edu');
+  assert.equal(visible()[0].webContents.getURL(), 'https://www.google.com/search?q=example.edu');
+  await call('accounts:switch', origin.id);
+  await call('tabs:new');
+  assert.deepEqual((await answerPrompt('history', 'private search terms')).searches, []);
+  await answerPrompt('cancel');
+});

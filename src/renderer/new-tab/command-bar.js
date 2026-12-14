@@ -97,10 +97,15 @@ async function refreshHistory() {
   try {
     const history = await newTabApi.history(input.value);
     if (version !== historyVersion || !history) return;
-    renderRows(history.urls.map(({ url, title, visitedAt }, i) => ({
-      id: `url-${i}`, title: title || url, detail: url, icon: 'language', badge: fmt.ago(visitedAt),
+    const urls = history.urls.map(({ url, title, visitedAt }, i) => ({
+      id: `url-${i}`, title: title || url, detail: url, icon: 'language', badge: fmt.ago(visitedAt), time: visitedAt,
       activate: () => perform(() => newTabApi.submit(url)),
-    })));
+    }));
+    const searches = (history.searches || []).map(({ query, searchedAt }, i) => ({
+      id: `search-${i}`, title: query, detail: 'Past search · Google', icon: 'search', badge: 'History', time: searchedAt,
+      activate: () => perform(() => newTabApi.search(query)),
+    }));
+    renderRows([...urls, ...searches].sort((a, b) => b.time - a.time));
   } catch { /* a history lookup does not block a typed destination */ }
 }
 
