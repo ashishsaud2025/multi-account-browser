@@ -71,3 +71,17 @@ test('quick-action pills let you pick an account and Escape back to the unchange
   assert.equal(ui.input.value, 'keep this draft');
   assert.deepEqual(ui.events, []);
 });
+
+test('recent URL results can be selected with the arrow keys and opened with Enter', async (t) => {
+  const ui = await palette({ history: async (q) => ({ urls: q === 'manual' ? [
+    { url: 'https://example.com/docs', title: 'Manual', visitedAt: Date.now() },
+  ] : [] }) });
+  t.after(() => ui.window.close());
+  ui.input.value = 'manual';
+  ui.input.dispatchEvent(new ui.window.Event('input'));
+  await new Promise(setImmediate);
+  assert.match(ui.document.querySelector('#suggestions').textContent, /Manual/);
+  ui.key('ArrowDown');
+  ui.key('Enter');
+  assert.deepEqual(ui.events, [['submit', 'https://example.com/docs']]);
+});

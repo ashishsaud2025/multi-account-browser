@@ -7,6 +7,7 @@ const otherAccount = $('otherAccount');
 let account;
 let rows = [];
 let selected = 0;
+let historyVersion = 0;
 
 function span(classes, text) {
   const el = document.createElement('span');
@@ -90,6 +91,19 @@ function renderRows(extra = []) {
   selectRow(0);
 }
 
+async function refreshHistory() {
+  const version = ++historyVersion;
+  renderRows();
+  try {
+    const history = await newTabApi.history(input.value);
+    if (version !== historyVersion || !history) return;
+    renderRows(history.urls.map(({ url, title, visitedAt }, i) => ({
+      id: `url-${i}`, title: title || url, detail: url, icon: 'language', badge: fmt.ago(visitedAt),
+      activate: () => perform(() => newTabApi.submit(url)),
+    })));
+  } catch { /* a history lookup does not block a typed destination */ }
+}
+
 function selectRow(index, scroll = false) {
   if (!rows.length) return;
   selected = (index + rows.length) % rows.length;
@@ -139,7 +153,7 @@ input.addEventListener('keydown', (e) => {
     rows[selected]?.activate();
   }
 });
-input.addEventListener('input', () => setStatus());
+input.addEventListener('input', () => { setStatus(); refreshHistory(); });
 
 renderRows();
 input.focus();
@@ -150,5 +164,5 @@ newTabApi.get().then((state) => {
   $('accountChip').style.setProperty('--badge', account.badge);
   $('accountChip').hidden = false;
   if (state.quickActions) initQuickActions(state.quickActions);
-  renderRows();
+  refreshHistory();
 });
