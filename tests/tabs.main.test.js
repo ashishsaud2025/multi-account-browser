@@ -311,3 +311,17 @@ test('the palette remembers only submitted Google searches in their destination 
   assert.deepEqual((await answerPrompt('history', 'private search terms')).searches, []);
   await answerPrompt('cancel');
 });
+
+test('Google autocomplete is off by default and settings changes reach the open palette', async () => {
+  await call('tabs:new');
+  assert.equal((await answerPrompt('get')).googleSuggestions, false);
+  assert.deepEqual(await answerPrompt('suggest', 'never sent'), []);
+  assert.equal(menuItem('Settings', 'Live Google suggestions').checked, false);
+  menuItem('Settings', 'Live Google suggestions').click({ checked: true });
+  assert.equal((await answerPrompt('get')).googleSuggestions, true);
+  assert.deepEqual(await answerPrompt('suggest', 'https://example.org'), []);
+  menuItem('Settings', 'Live Google suggestions').click({ checked: false });
+  const states = promptWindow().webContents.sent.filter(([channel]) => channel === 'tabs:prompt-suggestions-setting');
+  assert.deepEqual(states, [['tabs:prompt-suggestions-setting', true], ['tabs:prompt-suggestions-setting', false]]);
+  await answerPrompt('cancel');
+});

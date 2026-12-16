@@ -93,6 +93,12 @@ function buildAppMenuTemplate(ctx) {
           click: (item) => a.setAskDownload(item.checked),
         },
         { label: 'Download folder…', click: a.chooseDownloadFolder },
+        {
+          label: 'Live Google suggestions',
+          type: 'checkbox',
+          checked: settings.googleSuggestions === true,
+          click: (item) => a.setGoogleSuggestions(item.checked),
+        },
         { type: 'separator' },
         { label: 'Quit', accelerator: 'CmdOrCtrl+Q', click: a.quit },
       ],
