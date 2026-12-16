@@ -325,3 +325,38 @@ test('Google autocomplete is off by default and settings changes reach the open 
   assert.deepEqual(states, [['tabs:prompt-suggestions-setting', true], ['tabs:prompt-suggestions-setting', false]]);
   await answerPrompt('cancel');
 });
+
+test('browser shortcuts dismiss the palette before handing off focus or navigating', async () => {
+  for (const [menu, label] of [['Navigate', 'Go to address…'], ['Accounts', 'Find account…'], ['Navigate', 'Home'], ['Tabs', 'Close tab']]) {
+    const before = (await tabsState()).tabs.length;
+    await call('tabs:new');
+    const prompt = promptWindow();
+    menuItem(menu, label).click();
+    assert.equal(prompt.webContents.isDestroyed(), true, label);
+    assert.equal((await tabsState()).tabs.length, before, `${label} keeps existing tabs`);
+  }
+});
+
+test('a deleting account cannot receive a new tab while its session is being cleared', async () => {
+  const origin = (await tabsState()).account;
+  await call('accounts:add', 'Pending deletion', '');
+  const target = (await tabsState()).account;
+  await call('accounts:switch', origin.id);
+  await call('tabs:new');
+  const session = fake.sessions.get(`persist:acc-${target.id}`);
+  let finish;
+  session.clearStorageData = () => new Promise((resolve) => { finish = resolve; });
+  const deleting = call('accounts:remove', target.id);
+  await tick();
+  try {
+    assert.equal(typeof finish, 'function');
+    assert.equal((await answerPrompt('action', 'other-account', { accountId: target.id, text: 'example.com' }))?.ok, false);
+    await call('accounts:switch', target.id);
+    assert.equal((await tabsState()).account.id, origin.id);
+    assert.ok(!pages().some((p) => p.opts.webPreferences.partition === `persist:acc-${target.id}` && !p.webContents.isDestroyed()));
+    await answerPrompt('cancel');
+  } finally {
+    finish?.();
+    await deleting;
+  }
+});

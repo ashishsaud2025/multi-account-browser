@@ -161,7 +161,15 @@ function selectRow(index, scroll = false) {
   if (scroll) row.scrollIntoView?.({ block: 'nearest' });
 }
 
-$('scrim').onclick = (e) => { if (e.target === e.currentTarget) newTabApi.cancel(); };
+const scrim = $('scrim');
+let scrimGesture = false;
+scrim.addEventListener('pointerdown', (e) => { scrimGesture = e.button === 0 && e.target === scrim; });
+scrim.addEventListener('pointerup', (e) => { scrimGesture = scrimGesture && e.target === scrim; });
+scrim.addEventListener('pointercancel', () => { scrimGesture = false; });
+scrim.onclick = (e) => {
+  if (scrimGesture && e.target === scrim) newTabApi.cancel();
+  scrimGesture = false;
+};
 $('cancel').onclick = () => newTabApi.cancel();
 $('claudeAction').onclick = () => perform(() => newTabApi.runAction('claude'));
 $('homeAction').onclick = () => perform(() => newTabApi.runAction('home'));

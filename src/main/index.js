@@ -293,11 +293,13 @@ function setSidebarOpen(open, { focus = true } = {}) {
 }
 
 function findAccount() {
+  closeTabPrompt(false);
   setSidebarOpen(true);
   sidebar.webContents.send('focus-search');
 }
 
 function focusAddress() {
+  closeTabPrompt(false);
   setSidebarOpen(true);
   sidebar.webContents.send('focus-address');
 }
@@ -420,20 +422,20 @@ async function removeAccount(id) {
     message: `Remove "${acc.name}"?`,
     detail: 'You will be signed out and its saved login data will be deleted from this app. Your accounts on the websites themselves are not affected.',
   });
-  if (response !== 0) return;
+  if (response !== 0 || accounts.length <= 1 || !accountById(id)) return;
 
-  acc.tabs.forEach((t) => disposeTab(t.id));
-  try {
-    await session.fromPartition(partitionOf(id)).clearStorageData();
-  } catch { /* ignore */ }
-
+  // Stop new tabs and account switches before yielding to session cleanup.
   accounts = accounts.filter((a) => a.id !== id);
+  acc.tabs.forEach((t) => disposeTab(t.id));
   recentUrls.removeAccount(id);
   pastSearches.removeAccount(id);
   if (activeId === id) activeId = accounts[0].id;
   save();
   showActive();
   pushState();
+  try {
+    await session.fromPartition(partitionOf(id)).clearStorageData();
+  } catch { /* ignore */ }
 }
 
 const downloadDir = () => settings.downloadDir || app.getPath('downloads');
@@ -710,6 +712,7 @@ function cycleTab(dir) {
 }
 
 function navigate(action) {
+  closeTabPrompt();
   const wc = activeWc();
   if (!wc) return;
   const nh = wc.navigationHistory;
@@ -868,7 +871,7 @@ const menuActions = {
   focusAddress,
   navigate,
   chat: chatAction,
-  toggleSidebar: () => setSidebarOpen(!settings.sidebarOpen),
+  toggleSidebar: () => { closeTabPrompt(false); setSidebarOpen(!settings.sidebarOpen); },
   setZoom,
   openDevTools: () => activeWc()?.openDevTools({ mode: 'detach' }),
   toggleDownloads,
@@ -876,9 +879,9 @@ const menuActions = {
   chooseDownloadFolder,
   setGoogleSuggestions,
   newTab,
-  closeTab: () => closeTab(),
-  nextTab: () => cycleTab(1),
-  prevTab: () => cycleTab(-1),
+  closeTab: () => (tabPrompt ? closeTabPrompt() : closeTab()),
+  nextTab: () => { closeTabPrompt(); cycleTab(1); },
+  prevTab: () => { closeTabPrompt(); cycleTab(-1); },
   setHoverOpen: (value) => { settings.hoverOpen = value; save(); pushState(); },
   setCloseToTray: (value) => { settings.closeToTray = value; save(); },
   showWindow,
