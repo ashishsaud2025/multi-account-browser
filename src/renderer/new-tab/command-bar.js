@@ -8,6 +8,11 @@ let account;
 let rows = [];
 let selected = 0;
 let historyVersion = 0;
+let historyRows = [];
+let googleRows = [];
+let liveSuggestions = false;
+let lookupVersion = 0;
+let lookupTimer;
 
 function span(classes, text) {
   const el = document.createElement('span');
@@ -64,11 +69,12 @@ function initQuickActions({ claude, otherAccounts }) {
   }));
 }
 
-function renderRows(extra = []) {
+function renderRows(preserveSelection = false) {
+  const previous = preserveSelection ? rows[selected]?.id : '';
   rows = [{
     id: 'open', title: 'Search Google or open URL', detail: account ? `Opens in a new tab inside ${account.name}` : '',
     icon: 'language', badge: 'Enter', activate: submitInput,
-  }, ...extra];
+  }, ...historyRows, ...googleRows];
   suggestions.replaceChildren(...rows.map((row) => {
     const button = document.createElement('button');
     button.type = 'button';
@@ -88,11 +94,12 @@ function renderRows(extra = []) {
     button.onclick = row.activate;
     return button;
   }));
-  selectRow(0);
+  selectRow(Math.max(0, rows.findIndex((row) => row.id === previous)));
 }
 
 async function refreshHistory() {
   const version = ++historyVersion;
+  historyRows = [];
   renderRows();
   try {
     const history = await newTabApi.history(input.value);
@@ -105,8 +112,44 @@ async function refreshHistory() {
       id: `search-${i}`, title: query, detail: 'Past search · Google', icon: 'search', badge: 'History', time: searchedAt,
       activate: () => perform(() => newTabApi.search(query)),
     }));
-    renderRows([...urls, ...searches].sort((a, b) => b.time - a.time));
+    historyRows = [...urls, ...searches].sort((a, b) => b.time - a.time);
+    renderRows(true);
   } catch { /* a history lookup does not block a typed destination */ }
+}
+
+function stopLookup() {
+  clearTimeout(lookupTimer);
+  lookupVersion += 1;
+  googleRows = [];
+  newTabApi.cancelSuggestions?.().catch(() => {});
+}
+
+function refreshLiveSuggestions() {
+  stopLookup();
+  const text = input.value.trim();
+  if (!liveSuggestions || text.length < 2) return;
+  const version = lookupVersion;
+  lookupTimer = setTimeout(async () => {
+    try {
+      const matches = await newTabApi.suggest(text);
+      if (version !== lookupVersion) return;
+      googleRows = matches.map((query, i) => ({
+        id: `google-${i}`, title: query, detail: 'Google suggestion', icon: 'search', badge: 'Suggest',
+        activate: () => perform(() => newTabApi.search(query)),
+      }));
+      renderRows(true);
+    } catch { /* local history and direct entry still work */ }
+  }, 300);
+}
+
+function applySuggestionsSetting(value) {
+  liveSuggestions = value === true;
+  const notice = $('suggestionsNotice');
+  notice.textContent = liveSuggestions ? 'Live suggestions send partial search text to Google.'
+    : 'Live suggestions are off. Enable them in Settings to send partial search text to Google.';
+  notice.hidden = false;
+  refreshLiveSuggestions();
+  renderRows(true);
 }
 
 function selectRow(index, scroll = false) {
@@ -158,10 +201,21 @@ input.addEventListener('keydown', (e) => {
     rows[selected]?.activate();
   }
 });
-input.addEventListener('input', () => { setStatus(); refreshHistory(); });
+input.addEventListener('input', (e) => {
+  setStatus();
+  if (e.isComposing) { stopLookup(); renderRows(); return; }
+  refreshLiveSuggestions();
+  refreshHistory();
+});
+input.addEventListener('compositionend', () => { refreshLiveSuggestions(); refreshHistory(); });
 
 renderRows();
 input.focus();
+let settingReceived = false;
+newTabApi.onSuggestionsSetting?.((value) => {
+  settingReceived = true;
+  applySuggestionsSetting(value);
+});
 newTabApi.get().then((state) => {
   if (!state) return;
   account = state.account;
@@ -169,5 +223,6 @@ newTabApi.get().then((state) => {
   $('accountChip').style.setProperty('--badge', account.badge);
   $('accountChip').hidden = false;
   if (state.quickActions) initQuickActions(state.quickActions);
+  if (!settingReceived) applySuggestionsSetting(state.googleSuggestions);
   refreshHistory();
 });

@@ -14,7 +14,7 @@ Not affiliated with, or endorsed by, any website you open with it.
   the left edge. Collapsed, only the small pill stays on screen, so the page keeps its full width
 - Per-account start page, badge colour, emoji and zoom; drag accounts to reorder
 - Several tabs per account, in a strip across the top and nested under the active account in the
-  sidebar. `Ctrl+T` asks for a URL or Google search, `Ctrl+W` closes a tab, and
+  sidebar. `Ctrl+T` opens the New Tab command bar for a URL or Google search, `Ctrl+W` closes a tab, and
   `Ctrl+Tab` / `Ctrl+Shift+Tab` go to the next or previous tab. Middle-click closes a tab.
   Links that open in a new tab open here, inside the same account. Tabs are
   remembered between runs and only load when you open them
@@ -24,6 +24,9 @@ Not affiliated with, or endorsed by, any website you open with it.
   file. The folder can be changed, or you can be asked each time (Settings menu). Finished
   downloads are remembered between runs
 - Address bar (`Ctrl+L`), back, forward, reload, home
+- The New Tab command bar suggests recent URLs and past searches from the current account.
+  **Settings > Live Google suggestions** is off by default. If you enable it, the app sends
+  eligible partial searches to Google before Enter, without your account's cookies.
 - Find an account by name (`Ctrl+Shift+A`); `Ctrl+1` to `9` switch directly
 - Remembers window size and position; optional tray icon
 - Light and dark theme that follows the system

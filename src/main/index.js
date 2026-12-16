@@ -23,6 +23,7 @@ const { buildAppMenuTemplate, buildTrayTemplate } = require('./menu');
 const { createDownloads } = require('./downloads');
 const { createRecentUrls } = require('./recent-urls');
 const { createPastSearches } = require('./past-searches');
+const { createGoogleSuggestions } = require('./google-suggestions');
 
 let win, sidebar, tabbar, toastView, downloadsView, tray;
 let tabPrompt;
@@ -34,6 +35,7 @@ const downloadsHooked = new Set(); // account ids whose session already reports 
 let accounts = [];
 let activeId = null;
 let settings = { ...DEFAULT_SETTINGS };
+const googleSuggestions = createGoogleSuggestions({ enabled: () => settings.googleSuggestions === true });
 const tabViews = new Map(); // tab id -> WebContentsView (created the first time a tab is shown)
 const loadingTabs = new Set(); // tab ids whose page is loading right now (not saved)
 let sidebarShown = true; // true while the sidebar view is full size (open, or sliding shut)
@@ -570,6 +572,7 @@ function newTab() {
 
 function closeTabPrompt(restoreFocus = true) {
   if (!tabPrompt) return;
+  cancelTabSuggestions();
   const { view, previousFocus } = tabPrompt;
   tabPrompt = null;
   if (!win.isDestroyed()) win.contentView.removeChildView(view);
@@ -582,6 +585,35 @@ function closeTabPrompt(restoreFocus = true) {
 
 const isTabPrompt = (sender) => Boolean(tabPrompt && sender === tabPrompt.view.webContents);
 const paletteAccount = (acc) => ({ id: acc.id, name: acc.name, badge: badgeColor(acc) });
+
+function cancelTabSuggestions() {
+  if (!tabPrompt?.suggestionsRequest) return;
+  tabPrompt.suggestionsRequest.abort();
+  tabPrompt.suggestionsRequest = null;
+}
+
+async function tabSuggestions(sender, text) {
+  if (!isTabPrompt(sender)) return [];
+  cancelTabSuggestions();
+  if (settings.googleSuggestions !== true) return [];
+  const prompt = tabPrompt;
+  const request = new AbortController();
+  prompt.suggestionsRequest = request;
+  try {
+    const rows = await googleSuggestions.suggest(text, { signal: request.signal });
+    return prompt === tabPrompt && prompt.suggestionsRequest === request && settings.googleSuggestions === true ? rows : [];
+  } finally {
+    if (prompt.suggestionsRequest === request) prompt.suggestionsRequest = null;
+  }
+}
+
+function setGoogleSuggestions(value) {
+  cancelTabSuggestions();
+  settings.googleSuggestions = value === true;
+  save();
+  buildMenu();
+  tabPrompt?.view.webContents.send('tabs:prompt-suggestions-setting', settings.googleSuggestions);
+}
 
 function resolveTabDestination(input) {
   if (typeof input !== 'string') return null;
@@ -842,6 +874,7 @@ const menuActions = {
   toggleDownloads,
   setAskDownload,
   chooseDownloadFolder,
+  setGoogleSuggestions,
   newTab,
   closeTab: () => closeTab(),
   nextTab: () => cycleTab(1),
@@ -878,7 +911,7 @@ ipcMain.handle('tabs:new', () => newTab());
 ipcMain.handle('tabs:prompt-get', ({ sender }) => {
   if (!isTabPrompt(sender)) return;
   const acc = accountById(tabPrompt.accountId);
-  return { account: paletteAccount(acc), quickActions: {
+  return { account: paletteAccount(acc), googleSuggestions: settings.googleSuggestions === true, quickActions: {
     claude: Boolean(claudeQuickAction(acc)), otherAccounts: accounts.filter((a) => a !== acc).map(paletteAccount),
   } };
 });
@@ -889,6 +922,10 @@ ipcMain.handle('tabs:prompt-search', ({ sender }, input) => {
   if (destination) return openPromptDestination(accountById(tabPrompt.accountId), destination);
 });
 ipcMain.handle('tabs:prompt-action', ({ sender }, action, payload) => runTabPromptAction(sender, action, payload));
+ipcMain.handle('tabs:prompt-suggest', ({ sender }, text) => tabSuggestions(sender, text));
+ipcMain.handle('tabs:prompt-suggest-cancel', ({ sender }) => {
+  if (isTabPrompt(sender)) cancelTabSuggestions();
+});
 ipcMain.handle('tabs:prompt-history', ({ sender }, text) => {
   if (!isTabPrompt(sender)) return;
   const { accountId } = tabPrompt;

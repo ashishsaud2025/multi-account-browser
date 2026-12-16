@@ -15,7 +15,7 @@
       <span class="ico lead" data-icon="search" aria-hidden="true"></span>
       <input id="destination" type="text" role="combobox" aria-label="Search Google or enter a website address"
         aria-expanded="true" aria-controls="suggestions" aria-autocomplete="list"
-        placeholder="Search Google or enter a website address..." autofocus autocomplete="off" spellcheck="false">
+        placeholder="Search Google or enter a website address..." autofocus maxlength="4096" autocomplete="off" spellcheck="false">
       <span class="account-chip" id="accountChip" hidden><span class="dot"></span><span id="accountName" class="t-label-sm truncate"></span></span>
       <button type="button" id="cancel" class="key t-mono" tabindex="-1" aria-label="Close new tab dialog">Esc</button>
     </div>
@@ -31,6 +31,7 @@
       <button type="button" class="pill t-label-sm" id="backToPalette">Back</button>
     </div>
     <p id="status" class="t-body-sm" role="status" hidden></p>
+    <p id="suggestionsNotice" class="t-body-sm" hidden></p>
     <footer class="footer t-body-sm">
       <span>Up / Down to navigate</span><span>Enter to open</span>
       <span class="session t-mono">Isolated session</span>

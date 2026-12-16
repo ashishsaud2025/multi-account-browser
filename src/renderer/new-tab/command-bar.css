@@ -57,4 +57,5 @@ html, body { background: transparent; overflow: hidden; }
 .footer { padding-block: 8px; border-top: 1px solid color-mix(in srgb, var(--outline-variant) 40%, transparent); background: var(--surface-low); color: var(--on-surface-variant); }
 .session { margin-inline-start: auto; color: var(--primary); }
 #status { margin: 0; padding: 0 16px 8px; color: var(--on-surface-variant); }
+#suggestionsNotice { margin: 0; padding: 4px 16px 8px; color: var(--on-surface-variant); }
 @media (prefers-reduced-motion: reduce) { .suggestion { transition: none; } }

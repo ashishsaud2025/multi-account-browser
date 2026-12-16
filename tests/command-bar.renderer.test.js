@@ -97,3 +97,46 @@ test('a past search runs as a search even if it resembles a website address', as
   row.click();
   assert.deepEqual(queries, ['example.edu']);
 });
+
+test('live suggestions debounce opt-in typing and ignore results after opt-out', async (t) => {
+  const calls = [];
+  const requests = [];
+  let changeSetting;
+  const ui = await palette({
+    get: async () => ({ account: { id: 'a', name: 'Work Test', badge: '#0037B0' }, googleSuggestions: false }),
+    onSuggestionsSetting: (callback) => { changeSetting = callback; },
+    history: async () => ({ urls: [], searches: [{ query: 'Local match', searchedAt: 1 }] }),
+    suggest: (text) => { calls.push(text); return new Promise((resolve) => requests.push(resolve)); },
+  });
+  t.after(() => ui.window.close());
+  const type = (text) => { ui.input.value = text; ui.input.dispatchEvent(new ui.window.Event('input')); };
+  const pause = () => new Promise((resolve) => setTimeout(resolve, 400));
+  type('not sent');
+  await pause();
+  assert.deepEqual(calls, []);
+  changeSetting(true);
+  type('first edit');
+  type('last edit');
+  await pause();
+  assert.deepEqual(calls, ['last edit']);
+  changeSetting(false);
+  requests[0](['Late result']);
+  await new Promise(setImmediate);
+  assert.doesNotMatch(ui.document.querySelector('#suggestions').textContent, /Late result/);
+  assert.match(ui.document.querySelector('#suggestions').textContent, /Local match/);
+});
+
+test('a selected Google suggestion runs as a Google search', async (t) => {
+  const queries = [];
+  const ui = await palette({
+    get: async () => ({ account: { id: 'a', name: 'Work Test', badge: '#0037B0' }, googleSuggestions: true }),
+    history: async () => ({ urls: [], searches: [] }), suggest: async () => ['example.edu'], search: (query) => queries.push(query),
+  });
+  t.after(() => ui.window.close());
+  ui.input.value = 'sample';
+  ui.input.dispatchEvent(new ui.window.Event('input'));
+  await new Promise((resolve) => setTimeout(resolve, 400));
+  ui.key('ArrowDown');
+  ui.key('Enter');
+  assert.deepEqual(queries, ['example.edu']);
+});
