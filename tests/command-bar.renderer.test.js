@@ -42,7 +42,15 @@ test('Escape and scrim clicks both cancel; a click in the card does not', async 
   t.after(() => ui.window.close());
   ui.document.querySelector('[role="dialog"]').click();
   assert.deepEqual(ui.events, []);
-  ui.document.querySelector('#scrim').click();
+  const scrim = ui.document.querySelector('#scrim');
+  const pointer = (target, kind) => target.dispatchEvent(new ui.window.MouseEvent(kind, { bubbles: true }));
+  pointer(ui.input, 'pointerdown');
+  pointer(scrim, 'pointerup');
+  scrim.click();
+  assert.deepEqual(ui.events, [], 'a gesture starting on the card keeps the draft');
+  pointer(scrim, 'pointerdown');
+  pointer(scrim, 'pointerup');
+  scrim.click();
   ui.key('Escape');
   assert.deepEqual(ui.events, [['cancel'], ['cancel']]);
 });
