@@ -1,0 +1,63 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src file:; script-src file:; font-src file:; form-action 'none'">
+<title>Account History</title>
+<link rel="stylesheet" href="../shared/theme.css">
+<link rel="stylesheet" href="history.css">
+</head>
+<body>
+<main class="history-page">
+  <div class="content">
+    <header class="heading">
+      <div>
+        <p class="account-badge t-label-sm"><span class="dot"></span><span id="accountLabel">Isolated history</span></p>
+        <h1 class="t-headline">Browsing history</h1>
+      </div>
+      <button type="button" class="btn secondary t-label-lg" id="showClear" title="Clear history (Ctrl+Shift+Delete)" disabled>
+        <span class="ico" data-icon="delete"></span>Clear history
+      </button>
+    </header>
+    <label class="search-field">
+      <span class="ico" data-icon="search"></span>
+      <input class="field" id="historySearch" type="search" aria-label="Filter history" placeholder="Filter history by page title or URL..." autocomplete="off" autofocus>
+    </label>
+    <p id="status" class="t-body-sm" role="status" hidden></p>
+    <div id="groups"></div>
+    <p id="empty" class="t-body" role="status">Loading history…</p>
+  </div>
+</main>
+<dialog id="clearDialog" aria-labelledby="clearTitle" aria-describedby="clearScope">
+  <header class="dialog-header">
+    <div>
+      <p class="account-badge t-label-sm"><span class="dot"></span><span id="dialogAccount"></span></p>
+      <h2 id="clearTitle" class="t-headline">Clear browsing data</h2>
+      <p id="clearScope" class="t-body-sm"></p>
+    </div>
+    <button type="button" id="closeDialog" class="icon-btn close" aria-label="Close dialog"><span class="ico" data-icon="close"></span></button>
+  </header>
+  <div class="dialog-body">
+    <label class="t-label-lg" for="duration">Duration</label>
+    <div class="duration-field">
+      <span class="ico clock" data-icon="schedule"></span>
+      <select id="duration" class="field t-label-lg"></select>
+      <span class="ico arrow" data-icon="chevron_right"></span>
+    </div>
+    <div class="t-label-lg">Data to remove</div>
+    <label class="clear-option">
+      <input type="checkbox" checked id="clearHistoryOption">
+      <span><span class="t-label-lg">Browsing history</span><span class="t-body-sm" id="clearCount"></span></span>
+    </label>
+    <p id="clearError" class="t-body-sm" role="status" hidden></p>
+  </div>
+  <footer class="dialog-footer">
+    <button type="button" class="btn secondary t-label-lg" id="cancelClear" autofocus>Cancel</button>
+    <button type="button" class="btn btn-primary t-label-lg" id="confirmClear"><span class="ico" data-icon="delete"></span>Clear data</button>
+  </footer>
+</dialog>
+<script src="../shared/icons.js"></script>
+<script src="history.js"></script>
+</body>
+</html>

@@ -27,6 +27,10 @@ Not affiliated with, or endorsed by, any website you open with it.
 - The New Tab command bar suggests recent URLs and past searches from the current account.
   **Settings > Live Google suggestions** is off by default. If you enable it, the app sends
   eligible partial searches to Google before Enter, without your account's cookies.
+- **History** (`Ctrl+H`) shows the last **60 distinct URLs and 60 distinct searches per account**.
+  Filter by title or URL, remove individual entries, or use **Clear history** (`Ctrl+Shift+Delete`)
+  to clear a time range for that account. This also updates New Tab suggestions and leaves cache,
+  cookies, and downloads untouched.
 - Find an account by name (`Ctrl+Shift+A`); `Ctrl+1` to `9` switch directly
 - Remembers window size and position; optional tray icon
 - Light and dark theme that follows the system

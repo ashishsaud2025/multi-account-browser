@@ -80,6 +80,8 @@
   .dlbtn.open { background: var(--primary); color: var(--on-primary); }
   .dlbtn.open:hover { background: var(--primary-hover); }
   .dlbtn.open .ico, .dlbtn.open span.n { color: var(--on-primary); }
+  .dlbtn.history-open { background: var(--secondary-container); color: var(--on-secondary-container); }
+  .dlbtn.history-open .ico { color: inherit; }
 
   #add { flex: none; width: 28px; height: 28px; }
   #add:disabled { opacity: .4; cursor: default; }
@@ -88,6 +90,9 @@
 <body>
 <header id="bar">
   <div id="strip" role="tablist" aria-label="Open tabs"></div>
+  <button id="history" class="dlbtn t-label-sm" type="button" title="History (Ctrl+H)" aria-label="History" aria-pressed="false">
+    <span class="ico" data-icon="history" aria-hidden="true"></span><span id="historyLabel" hidden>History</span>
+  </button>
   <button id="dl" class="dlbtn t-label-sm" type="button" title="Downloads (Ctrl+J)" aria-label="Downloads" aria-haspopup="dialog" aria-expanded="false">
     <span class="ico" id="dlIco"></span><span class="n t-mono" id="dlTxt"></span>
   </button>
@@ -157,15 +162,17 @@
   }
 
   function render() {
-    const key = JSON.stringify([state.account, state.tabs, state.activeTab, state.maxTabs]);
+    const key = JSON.stringify([state.account, state.tabs, state.activeTab, state.maxTabs, state.historyOpen]);
     if (key === lastKey) return;
     lastKey = key;
 
     strip.replaceChildren(chip(state.account));
     let activeEl = null;
     state.tabs.forEach((t) => {
-      const e = tabEl(t, t.id === state.activeTab);
-      if (t.id === state.activeTab) activeEl = e;
+      const active = !state.historyOpen && t.id === state.activeTab;
+      const e = tabEl(t, active);
+      if (active) activeEl = e;
+      if (state.historyOpen && t.id === state.activeTab) e.tabIndex = 0;
       strip.append(e);
     });
 
@@ -185,6 +192,9 @@
   function apply(s) {
     state = s;
     document.documentElement.classList.toggle('sb-open', Boolean(s.open));
+    $('history').classList.toggle('history-open', Boolean(s.historyOpen));
+    $('history').setAttribute('aria-pressed', String(Boolean(s.historyOpen)));
+    $('historyLabel').hidden = !s.historyOpen;
     render();
   }
 
@@ -205,6 +215,7 @@
     $('dlTxt').className = d.open ? 'n t-label-sm' : 'n t-mono';
   }
   $('dl').onclick = () => tabsApi.toggleDownloads();
+  $('history').onclick = () => tabsApi.toggleHistory();
 
   tabsApi.onState(apply);
   tabsApi.get().then(apply);
