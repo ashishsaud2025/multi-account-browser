@@ -1049,9 +1049,17 @@ ipcMain.handle('history:clear', ({ sender }, id) => {
   const range = historyRanges.find((option) => option.id === id);
   if (!range) return;
   const cutoff = range.ms === null ? -Infinity : Date.now() - range.ms;
-  recentUrls.clearSince(activeId, cutoff);
-  pastSearches.clearSince(activeId, cutoff);
-  return stateForHistory();
+  let removed = 0;
+  let failed = false;
+  for (const store of [recentUrls, pastSearches]) {
+    try { removed += store.clearSince(activeId, cutoff); }
+    catch { failed = true; }
+  }
+  const state = stateForHistory();
+  if (!failed) return state;
+  const clearError = removed ? 'Some entries were cleared, but the rest could not be saved. Try again.'
+    : 'Could not clear history. Your saved entries are still here. Try again.';
+  return { ...state, clearError };
 });
 ipcMain.handle('downloads:get', () => stateForDownloads());
 ipcMain.handle('downloads:toggle', () => toggleDownloads());

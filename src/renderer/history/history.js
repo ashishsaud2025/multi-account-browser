@@ -47,6 +47,7 @@ function makeEntry(entry, date) {
   remove.setAttribute('aria-label', `Remove ${entry.title} from history`);
   remove.append(icon('close'));
   remove.onclick = async () => {
+    showStatus();
     try {
       const next = await historyApi.remove(entry.kind, entry.key);
       const needsFocus = document.activeElement === remove;
@@ -61,12 +62,15 @@ function makeEntry(entry, date) {
 function render() {
   if (!state) return;
   const query = input.value.trim().toLowerCase();
+  const urlQuery = displayUrl(query).replace(/^www\./, '');
   const today = new Date();
   const yesterday = new Date(today);
   yesterday.setDate(today.getDate() - 1);
   const days = new Map();
   for (const entry of state.entries) {
-    if (query && !entry.title.toLowerCase().includes(query) && !entry.url.toLowerCase().includes(query)) continue;
+    const shown = displayUrl(entry.url).toLowerCase();
+    if (query && !entry.title.toLowerCase().includes(query) && !shown.includes(query)
+      && !(urlQuery && urlQuery !== query && shown.includes(urlQuery))) continue;
     const date = new Date(entry.visitedAt);
     if (!Number.isFinite(+date)) continue;
     const key = date.toDateString();
@@ -151,11 +155,17 @@ selection.onchange = updateClear;
 confirm.onclick = async () => {
   if (!dialog.open || confirm.disabled) return;
   clearing = true;
+  $('clearError').hidden = true;
   updateClear();
   try {
     const next = await historyApi.clear(duration.value);
     if (!next) return;
     apply(next);
+    if (next.clearError) {
+      $('clearError').textContent = next.clearError;
+      $('clearError').hidden = false;
+      return;
+    }
     clearing = false;
     closeClear();
   } catch {
