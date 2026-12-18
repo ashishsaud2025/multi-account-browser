@@ -1,10 +1,4 @@
-// Menu templates for the application menu and the tray. Pure data: index.js turns them into real
-// menus, and passes in everything they need (so they can be tested without Electron).
-//
-// ctx: { accounts, activeId, settings, hasTools, zoom, actions }
-// actions: switchTo, findAccount, focusAddress, navigate, chat, toggleSidebar, setZoom, openDevTools,
-//          newTab, closeTab, nextTab, prevTab, toggleDownloads, setAskDownload, chooseDownloadFolder,
-//          setHoverOpen, setCloseToTray, showWindow, quit
+// App and tray menu templates use state and action callbacks from index.js.
 const { label } = require('./util');
 
 function buildAppMenuTemplate(ctx) {
@@ -61,6 +55,8 @@ function buildAppMenuTemplate(ctx) {
       submenu: [
         { label: 'Toggle sidebar', accelerator: 'CmdOrCtrl+B', click: a.toggleSidebar },
         { label: 'Downloads', accelerator: 'CmdOrCtrl+J', click: a.toggleDownloads },
+        { label: 'History', accelerator: 'CmdOrCtrl+H', click: a.toggleHistory },
+        { label: 'Clear browsing data…', accelerator: 'CmdOrCtrl+Shift+Delete', click: a.showClearHistory },
         { type: 'separator' },
         { label: 'Zoom in', accelerator: 'CmdOrCtrl+=', click: () => a.setZoom(zoom + 0.1) },
         { label: 'Zoom out', accelerator: 'CmdOrCtrl+-', click: () => a.setZoom(zoom - 0.1) },

@@ -27,6 +27,7 @@ const { createGoogleSuggestions } = require('./google-suggestions');
 
 let win, sidebar, tabbar, toastView, downloadsView, tray;
 let tabPrompt;
+let historyPanel;
 let recentUrls, pastSearches;
 let downloads;               // the download manager, created once the app is ready
 let downloadsOpen = false;   // is the downloads list showing?
@@ -119,6 +120,7 @@ function hideToast() {
 
 // Overlays that must stay above the page views. Re-adding a view moves it to the top.
 function raiseOverlays() {
+  if (historyPanel) win.contentView.addChildView(historyPanel.view);
   win.contentView.addChildView(sidebar);
   if (downloadsOpen) win.contentView.addChildView(downloadsView);
   if (tabPrompt) win.contentView.addChildView(tabPrompt.view);
@@ -239,6 +241,10 @@ function layout() {
   // Pages sit under the tab strip; the sidebar floats over them
   const page = { x: 0, y: TABBAR_H, width: w, height: Math.max(0, h - TABBAR_H) };
   tabViews.forEach((v) => v.setBounds(page));
+  if (historyPanel) {
+    const x = sidebarShown ? SIDEBAR_VIEW_W : HANDLE_COL_W;
+    historyPanel.view.setBounds({ ...page, x, width: Math.max(0, w - x) });
+  }
   if (downloadsOpen) layoutDownloads();
   if (tabPrompt) tabPrompt.view.setBounds({ x: 0, y: 0, width: w, height: h });
 }
@@ -255,11 +261,12 @@ function showActive(focusPage = true) {
   const acc = activeAccount();
   if (tabPrompt && tabPrompt.accountId !== acc.id) closeTabPrompt(false);
   const tab = activeTabOf(acc);
+  if (historyPanel && (historyPanel.accountId !== acc.id || historyPanel.tabId !== tab.id)) closeHistory(false);
   const view = ensureTabView(acc, tab);
-  tabViews.forEach((v) => v.setVisible(v === view));
+  tabViews.forEach((v) => v.setVisible(!historyPanel && v === view));
   updateTitle();
   layout();
-  if (focusPage && !tabPrompt) view.webContents.focus();
+  if (focusPage && !tabPrompt) (historyPanel?.view.webContents || view.webContents).focus();
 }
 
 function disposeTab(tabId) {
@@ -328,6 +335,7 @@ function stateForTabbar() {
     account: { id: a.id, name: a.name, emoji: a.emoji, badge: badgeColor(a) },
     tabs: a.tabs.map(tabForPage),
     activeTab: a.activeTab,
+    historyOpen: Boolean(historyPanel),
     open: settings.sidebarOpen,
     maxTabs: MAX_TABS,
   };
@@ -337,11 +345,14 @@ function pushState() {
   if (sidebar && !sidebar.webContents.isDestroyed()) {
     sidebar.webContents.send('state', stateForSidebar());
   }
-  if (tabbar && !tabbar.webContents.isDestroyed()) {
-    tabbar.webContents.send('tabs-state', stateForTabbar());
-  }
+  pushTabbar();
+  if (historyPanel?.ready) historyPanel.view.webContents.send('history:state', stateForHistory());
   buildMenu();
   rebuildTray();
+}
+
+function pushTabbar() {
+  if (tabbar && !tabbar.webContents.isDestroyed()) tabbar.webContents.send('tabs-state', stateForTabbar());
 }
 
 // Debounce tab state updates from page events.
@@ -476,7 +487,7 @@ function hideDownloads({ refocus = false } = {}) {
   downloadsOpen = false;
   try { win.contentView.removeChildView(downloadsView); } catch { /* already gone */ }
   pushDownloads();
-  if (refocus) activeWc()?.focus();
+  if (refocus) (historyPanel?.view.webContents || activeWc())?.focus();
 }
 
 function toggleDownloads() {
@@ -519,6 +530,84 @@ function setAskDownload(value) {
   pushDownloads();
 }
 
+const hourMs = 60 * 60 * 1000;
+const historyRanges = [
+  { id: 'hour', label: 'Past hour', ms: hourMs },
+  { id: 'day', label: 'Past day (24 hours)', ms: 24 * hourMs },
+  { id: 'week', label: 'Past 7 days', ms: 7 * 24 * hourMs },
+  { id: 'four-weeks', label: 'Past 4 weeks', ms: 28 * 24 * hourMs },
+  { id: 'all', label: 'All time', ms: null },
+];
+
+function stateForHistory() {
+  const acc = accountById(historyPanel.accountId);
+  const visits = recentUrls.list(acc.id).map(({ url, title, visitedAt }) => ({
+    kind: 'visit', key: url, title: title || url, url, visitedAt, chat: adapterFor(url)?.id === 'claude',
+  }));
+  const searches = pastSearches.list(acc.id).map(({ query, searchedAt }) => ({
+    kind: 'search', key: query, title: query, url: googleSearch(query).url, visitedAt: searchedAt,
+  }));
+  return { account: paletteAccount(acc), entries: [...visits, ...searches].sort((a, b) => b.visitedAt - a.visitedAt), ranges: historyRanges };
+}
+
+function showHistory(clear = false) {
+  closeTabPrompt(false);
+  hideDownloads();
+  if (historyPanel) {
+    historyPanel.view.webContents.focus();
+    if (clear) {
+      if (historyPanel.ready) historyPanel.view.webContents.send('history:show-clear');
+      else historyPanel.clearOnLoad = true;
+    }
+    return;
+  }
+  const view = new WebContentsView({ webPreferences: {
+    preload: preload('history.js'), contextIsolation: true, nodeIntegration: false,
+  } });
+  const panel = { view, accountId: activeId, tabId: activeTab().id, clearOnLoad: clear, ready: false };
+  historyPanel = panel;
+  tabViews.forEach((tab) => tab.setVisible(false));
+  raiseOverlays();
+  layout();
+  pushTabbar();
+  view.webContents.focus();
+  view.webContents.loadFile(renderer('history', 'index.html')).then(() => {
+    if (historyPanel !== panel) return;
+    panel.ready = true;
+    if (panel.clearOnLoad) view.webContents.send('history:show-clear');
+  }).catch(() => { if (historyPanel === panel) closeHistory(); });
+}
+
+function closeHistory(refocus = true) {
+  if (!historyPanel) return;
+  const { view } = historyPanel;
+  historyPanel = null;
+  if (!win.isDestroyed()) {
+    win.contentView.removeChildView(view);
+    const site = tabViews.get(activeTab()?.id);
+    site?.setVisible(true);
+    if (refocus) site?.webContents.focus();
+    pushTabbar();
+  }
+  if (!view.webContents.isDestroyed()) view.webContents.close();
+}
+
+function toggleHistory() {
+  closeTabPrompt(false);
+  if (historyPanel) closeHistory();
+  else showHistory();
+}
+
+const isHistoryPanel = (sender) => Boolean(historyPanel && sender === historyPanel.view.webContents && historyPanel.accountId === activeId);
+
+function openHistoryEntry(sender, kind, key) {
+  if (!isHistoryPanel(sender)) return;
+  const entry = stateForHistory().entries.find((row) => row.kind === kind && row.key === key);
+  if (!entry) return;
+  const tab = openTab(activeId, entry.url, { after: activeTab().id });
+  if (tab && entry.kind === 'search') pastSearches.record(activeId, entry.key);
+}
+
 function canOpenTab(acc) {
   if (!acc) return false;
   if (acc.tabs.length < MAX_TABS) return true;
@@ -538,7 +627,7 @@ function openTab(accountId, url = '', { activate = true, after = null } = {}) {
       showActive();
     } else {
       ensureTabView(acc, tab); // starts loading in the background
-      tabViews.forEach((v) => v.setVisible(v === tabViews.get(activeTab().id)));
+      tabViews.forEach((v) => v.setVisible(!historyPanel && v === tabViews.get(activeTab().id)));
       layout();
     }
   }
@@ -553,7 +642,7 @@ function newTab() {
   }
   const acc = activeAccount();
   if (!canOpenTab(acc)) return;
-  const previousFocus = [sidebar.webContents, tabbar.webContents, activeWc()].find((wc) => wc?.isFocused());
+  const previousFocus = [sidebar.webContents, tabbar.webContents, historyPanel?.view.webContents, activeWc()].find((wc) => wc?.isFocused());
   hideDownloads();
   const view = new WebContentsView({
     webPreferences: {
@@ -580,7 +669,7 @@ function closeTabPrompt(restoreFocus = true) {
   if (!win.isDestroyed()) win.contentView.removeChildView(view);
   if (!view.webContents.isDestroyed()) view.webContents.close();
   if (restoreFocus && !win.isDestroyed()) {
-    const target = previousFocus && !previousFocus.isDestroyed() ? previousFocus : activeWc();
+    const target = previousFocus && !previousFocus.isDestroyed() ? previousFocus : historyPanel?.view.webContents || activeWc();
     target?.focus();
   }
 }
@@ -676,6 +765,7 @@ function runTabPromptAction(sender, action, payload) {
 function switchTab(tabId, { focus = true } = {}) {
   const acc = accountOfTab(tabId);
   if (!acc) return;
+  closeHistory(false);
   acc.activeTab = tabId;
   activeId = acc.id;
   save();
@@ -713,6 +803,7 @@ function cycleTab(dir) {
 
 function navigate(action) {
   closeTabPrompt();
+  closeHistory();
   const wc = activeWc();
   if (!wc) return;
   const nh = wc.navigationHistory;
@@ -747,6 +838,7 @@ function goTo(text) {
     toast('Enter a web address or a search term', 'warn');
     return;
   }
+  closeHistory(false);
   load(wc, url);
   wc.focus();
 }
@@ -875,11 +967,13 @@ const menuActions = {
   setZoom,
   openDevTools: () => activeWc()?.openDevTools({ mode: 'detach' }),
   toggleDownloads,
+  toggleHistory,
+  showClearHistory: () => showHistory(true),
   setAskDownload,
   chooseDownloadFolder,
   setGoogleSuggestions,
   newTab,
-  closeTab: () => (tabPrompt ? closeTabPrompt() : closeTab()),
+  closeTab: () => (tabPrompt ? closeTabPrompt() : historyPanel ? closeHistory() : closeTab()),
   nextTab: () => { closeTabPrompt(); cycleTab(1); },
   prevTab: () => { closeTabPrompt(); cycleTab(-1); },
   setHoverOpen: (value) => { settings.hoverOpen = value; save(); pushState(); },
@@ -939,6 +1033,26 @@ ipcMain.handle('tabs:prompt-cancel', ({ sender }) => {
 });
 ipcMain.handle('tabs:switch', (_e, tabId, opts) => switchTab(tabId, opts));
 ipcMain.handle('tabs:close', (_e, tabId) => closeTab(tabId));
+ipcMain.handle('history:toggle', ({ sender }) => { if (sender === tabbar?.webContents) toggleHistory(); });
+ipcMain.handle('history:get', ({ sender }) => { if (isHistoryPanel(sender)) return stateForHistory(); });
+ipcMain.handle('history:close', ({ sender }) => { if (isHistoryPanel(sender)) closeHistory(); });
+ipcMain.handle('history:open', ({ sender }, kind, key) => openHistoryEntry(sender, kind, key));
+ipcMain.handle('history:remove', ({ sender }, kind, key) => {
+  if (!isHistoryPanel(sender) || typeof key !== 'string') return;
+  if (kind === 'visit') recentUrls.remove(activeId, key);
+  else if (kind === 'search') pastSearches.remove(activeId, key);
+  else return;
+  return stateForHistory();
+});
+ipcMain.handle('history:clear', ({ sender }, id) => {
+  if (!isHistoryPanel(sender)) return;
+  const range = historyRanges.find((option) => option.id === id);
+  if (!range) return;
+  const cutoff = range.ms === null ? -Infinity : Date.now() - range.ms;
+  recentUrls.clearSince(activeId, cutoff);
+  pastSearches.clearSince(activeId, cutoff);
+  return stateForHistory();
+});
 ipcMain.handle('downloads:get', () => stateForDownloads());
 ipcMain.handle('downloads:toggle', () => toggleDownloads());
 ipcMain.handle('downloads:hide', () => hideDownloads({ refocus: true }));
@@ -1033,8 +1147,9 @@ function createWindow() {
   win.on('move', trackBounds);
   win.on('maximize', trackBounds);
   win.on('unmaximize', trackBounds);
-  win.on('hide', () => closeTabPrompt(false));
-  win.on('closed', () => closeTabPrompt(false));
+  const closeTransient = () => { closeTabPrompt(false); closeHistory(false); };
+  win.on('hide', closeTransient);
+  win.on('closed', closeTransient);
 
   win.on('close', (e) => {
     if (!quitting && settings.closeToTray && tray) {
