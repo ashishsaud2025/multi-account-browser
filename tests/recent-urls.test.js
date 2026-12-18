@@ -39,3 +39,21 @@ test('recent URLs bound the stored history and omit unsuitable destinations', (t
   assert.equal(visits.find('a', 'excluded').length, 0);
   assert.equal(visits.find('a', '')[0].title, 'Page 64');
 });
+
+test('listing and removing visits shares the existing account history and respects the cutoff', (t) => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'mab-recent-'));
+  t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
+  const file = path.join(dir, 'recent.json');
+  let now = 0;
+  const visits = createRecentUrls(file, { now: () => ++now });
+  for (let i = 1; i <= 6; i++) visits.record('a', { url: `https://example.org/${i}` });
+  visits.record('b', { url: 'https://example.org/3' });
+  assert.equal(visits.list?.('a')?.length, 6);
+  assert.equal(visits.find('a', '').length, 5);
+  assert.equal(visits.remove('a', 'https://example.org/2'), true);
+  assert.equal(visits.clearSince('a', 4), 3);
+  const saved = createRecentUrls(file);
+  assert.deepEqual(saved.list('a').map((row) => row.url), ['https://example.org/3', 'https://example.org/1']);
+  assert.equal(saved.find('a', '/2').length, 0);
+  assert.equal(saved.list('b')[0].url, 'https://example.org/3');
+});
