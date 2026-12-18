@@ -3,7 +3,7 @@ const { loadHistoryFile, MAX_ENTRIES, MAX_RESULTS } = require('./palette-history
 const normalize = (text) => typeof text === 'string' ? text.trim() : '';
 
 function createPastSearches(file, { now = Date.now } = {}) {
-  const { accounts, save, removeAccount } = loadHistoryFile(file, (row) => {
+  const { accounts, save, removeAccount, list, removeMatching } = loadHistoryFile(file, (row) => {
     const query = normalize(row?.query);
     if (query && query.length <= 4096 && Number.isFinite(row.searchedAt)) return { query, searchedAt: row.searchedAt };
   });
@@ -24,7 +24,9 @@ function createPastSearches(file, { now = Date.now } = {}) {
       .slice(0, MAX_RESULTS).map((row) => ({ ...row }));
   }
 
-  return { record, find, removeAccount };
+  const remove = (id, query) => removeMatching(id, (row) => row.query === query) > 0;
+  const clearSince = (id, cutoff) => removeMatching(id, (row) => row.searchedAt >= cutoff);
+  return { record, find, list, remove, clearSince, removeAccount };
 }
 
 module.exports = { createPastSearches };

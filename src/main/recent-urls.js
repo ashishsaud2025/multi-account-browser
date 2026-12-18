@@ -12,7 +12,7 @@ function historyUrl(input) {
 
 function createRecentUrls(file, { now = Date.now } = {}) {
   const cleanTitle = (title) => typeof title === 'string' ? title.trim().slice(0, 200) : '';
-  const { accounts, save, removeAccount } = loadHistoryFile(file, (row) => {
+  const { accounts, save, removeAccount, list, removeMatching } = loadHistoryFile(file, (row) => {
     const url = historyUrl(row?.url);
     if (url && Number.isFinite(row.visitedAt)) return { url, title: cleanTitle(row.title), visitedAt: row.visitedAt };
   });
@@ -43,7 +43,9 @@ function createRecentUrls(file, { now = Date.now } = {}) {
       .slice(0, MAX_RESULTS).map((row) => ({ ...row }));
   }
 
-  return { record, retitle, find, removeAccount };
+  const remove = (id, url) => removeMatching(id, (row) => row.url === url) > 0;
+  const clearSince = (id, cutoff) => removeMatching(id, (row) => row.visitedAt >= cutoff);
+  return { record, retitle, find, list, remove, clearSince, removeAccount };
 }
 
 module.exports = { createRecentUrls };

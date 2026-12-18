@@ -22,7 +22,22 @@ function loadHistoryFile(file, clean) {
   }
 
   function removeAccount(id) { if (accounts.delete(id)) save(); }
-  return { accounts, save, removeAccount };
+
+  function list(id) { return (accounts.get(id) || []).map((row) => ({ ...row })); }
+
+  function removeMatching(id, matches) {
+    const rows = accounts.get(id) || [];
+    const remaining = rows.filter((row) => !matches(row));
+    const removed = rows.length - remaining.length;
+    if (removed) {
+      if (remaining.length) accounts.set(id, remaining);
+      else accounts.delete(id);
+      save();
+    }
+    return removed;
+  }
+
+  return { accounts, save, removeAccount, list, removeMatching };
 }
 
 module.exports = { loadHistoryFile, MAX_ENTRIES, MAX_RESULTS };

@@ -33,3 +33,22 @@ test('past searches bound results and discard older records', (t) => {
   assert.equal(searches.find('a', '')[0].query, 'Query 64');
   assert.deepEqual(searches.find('a', 'query 0'), []);
 });
+
+test('listing, removing and clearing searches preserves older entries and other accounts', (t) => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'mab-searches-'));
+  t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
+  const file = path.join(dir, 'past.json');
+  let now = 0;
+  const searches = createPastSearches(file, { now: () => ++now });
+  for (let i = 1; i <= 6; i++) searches.record('a', `Query ${i}`);
+  searches.record('b', 'Query 2');
+  assert.equal(searches.list?.('a')?.length, 6);
+  assert.equal(searches.find('a', '').length, 5);
+  assert.equal(searches.remove('a', 'Query 2'), true);
+  assert.equal(searches.clearSince('a', 4), 3);
+  const saved = createPastSearches(file);
+  assert.deepEqual(saved.list('a').map((row) => row.query), ['Query 3', 'Query 1']);
+  assert.equal(saved.find('b', 'Query 2').length, 1);
+  assert.equal(saved.clearSince('a', -Infinity), 2);
+  assert.deepEqual(createPastSearches(file).list('a'), []);
+});
