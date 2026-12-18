@@ -57,3 +57,20 @@ test('listing and removing visits shares the existing account history and respec
   assert.equal(saved.find('a', '/2').length, 0);
   assert.equal(saved.list('b')[0].url, 'https://example.org/3');
 });
+
+test('an explicit deletion is retryable when the updated history cannot be written', (t) => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'mab-history-write-'));
+  t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
+  const file = path.join(dir, 'recent.json');
+  const visits = createRecentUrls(file);
+  const url = 'https://example.org/kept';
+  visits.record('a', { url });
+  fs.mkdirSync(`${file}.tmp`);
+  assert.throws(() => visits.remove('a', url), /save history/i);
+  assert.equal(visits.list('a')[0].url, url);
+  assert.throws(() => visits.clearSince('a', -Infinity), /save history/i);
+  assert.equal(visits.list('a')[0].url, url);
+  fs.rmdirSync(`${file}.tmp`);
+  assert.equal(visits.remove('a', url), true);
+  assert.deepEqual(createRecentUrls(file).list('a'), []);
+});

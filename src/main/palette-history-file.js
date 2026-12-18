@@ -14,11 +14,12 @@ function loadHistoryFile(file, clean) {
     }
   } catch { /* history may not have been created yet */ }
 
-  function save() {
+  function save(data = accounts) {
     try {
-      fs.writeFileSync(`${file}.tmp`, JSON.stringify(Object.fromEntries(accounts)), { mode: 0o600 });
+      fs.writeFileSync(`${file}.tmp`, JSON.stringify(Object.fromEntries(data)), { mode: 0o600 });
       fs.renameSync(`${file}.tmp`, file);
-    } catch { /* keep this session's history usable if the disk write fails */ }
+      return true;
+    } catch { return false; }
   }
 
   function removeAccount(id) { if (accounts.delete(id)) save(); }
@@ -30,9 +31,13 @@ function loadHistoryFile(file, clean) {
     const remaining = rows.filter((row) => !matches(row));
     const removed = rows.length - remaining.length;
     if (removed) {
+      const next = new Map(accounts);
+      if (remaining.length) next.set(id, remaining);
+      else next.delete(id);
+      // Don't hide entries from explicit deletion until the change is saved.
+      if (!save(next)) throw new Error('Could not save history.');
       if (remaining.length) accounts.set(id, remaining);
       else accounts.delete(id);
-      save();
     }
     return removed;
   }

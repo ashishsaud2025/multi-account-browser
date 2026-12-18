@@ -85,3 +85,18 @@ test('a recorded destination opens in a normal tab, while arbitrary URLs and ful
   assert.equal((await tabs()).tabs.length, 30);
   await history('close');
 });
+
+test('clear reports a partial write failure and leaves the failed entries available to retry', async () => {
+  await invoke('accounts:switch', undefined, 'b');
+  press('History').click();
+  const blocker = path.join(fake.userData, 'past-searches.json.tmp');
+  fs.mkdirSync(blocker);
+  try {
+    const result = await history('clear', 'all');
+    assert.match(result.clearError || '', /some entries were cleared/i);
+    assert.deepEqual(titles(result), ['private search']);
+    assert.equal(JSON.parse(fs.readFileSync(path.join(fake.userData, 'recent-urls.json'))).b, undefined);
+  } finally { fs.rmdirSync(blocker); }
+  assert.deepEqual((await history('clear', 'all')).entries, []);
+  await history('close');
+});
