@@ -2,7 +2,7 @@
 const { label } = require('./util');
 
 function buildAppMenuTemplate(ctx) {
-  const { accounts, activeId, settings, hasTools, zoom, actions: a } = ctx;
+  const { accounts, activeId, settings, hasTools, zoom, immersive, actions: a } = ctx;
   return [
     {
       label: 'Accounts',
@@ -64,7 +64,8 @@ function buildAppMenuTemplate(ctx) {
         { type: 'separator' },
         { label: 'Reload', accelerator: 'CmdOrCtrl+R', click: () => a.navigate('reload') },
         { label: 'Developer Tools', accelerator: 'CmdOrCtrl+Shift+I', click: a.openDevTools },
-        { role: 'togglefullscreen' },
+        a.toggleImmersive ? { label: 'Immersive mode', accelerator: 'F11', type: 'checkbox', checked: immersive, click: a.toggleImmersive }
+          : { role: 'togglefullscreen' },
       ],
     },
     {

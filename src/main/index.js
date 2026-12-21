@@ -2,7 +2,7 @@ require('./bootstrap'); // must run first: user-data migration and browser ident
 
 const {
   app, BrowserWindow, WebContentsView, Menu, Tray, nativeImage, nativeTheme,
-  ipcMain, dialog, session, shell, clipboard, screen,
+  ipcMain, dialog, session, shell, clipboard, screen, systemPreferences,
 } = require('electron');
 const path = require('path');
 const fs = require('fs');
@@ -25,13 +25,21 @@ const { createRecentUrls } = require('./recent-urls');
 const { createPastSearches } = require('./past-searches');
 const { createGoogleSuggestions } = require('./google-suggestions');
 const { CHROME_HEIGHT, dispatchShortcut } = require('./window-chrome');
+const { createHoverEdge, slidePosition } = require('./immersive');
 
 const customFrame = process.platform === 'win32';
 const titleHeight = customFrame ? CHROME_HEIGHT : 0;
+const topHeight = titleHeight + TABBAR_H;
+const topEdge = createHoverEdge('top', topHeight);
 
 let win, sidebar, tabbar, toastView, downloadsView, tray;
 let chromeView, chromePopup;
 let appMenuTemplate = [];
+let immersive = false;
+let immersiveTimer;
+let topOffset = 0;
+let topMotion;
+let topRevealed = false;
 let tabPrompt;
 let historyPanel;
 let recentUrls, pastSearches;
@@ -127,7 +135,9 @@ function hideToast() {
 // Overlays that must stay above the page views. Re-adding a view moves it to the top.
 function raiseOverlays() {
   if (historyPanel) win.contentView.addChildView(historyPanel.view);
+  win.contentView.addChildView(tabbar);
   win.contentView.addChildView(sidebar);
+  if (immersive) win.contentView.addChildView(tabbar);
   if (chromeView) win.contentView.addChildView(chromeView);
   if (downloadsOpen) win.contentView.addChildView(downloadsView);
   if (tabPrompt) win.contentView.addChildView(tabPrompt.view);
@@ -241,11 +251,19 @@ function ensureTabView(acc, tab) {
   return view;
 }
 
+function layoutTop(width = win.getContentSize()[0]) {
+  const y = immersive ? topOffset : 0;
+  const visible = !immersive || y > -topHeight;
+  chromeView?.setBounds({ x: 0, y, width, height: titleHeight });
+  tabbar.setBounds({ x: 0, y: y + titleHeight, width, height: TABBAR_H });
+  chromeView?.setVisible(visible);
+  tabbar.setVisible(visible);
+}
+
 function layout() {
   if (!win || win.isDestroyed()) return;
   const [w, h] = win.getContentSize();
-  chromeView?.setBounds({ x: 0, y: 0, width: w, height: titleHeight });
-  tabbar.setBounds({ x: 0, y: titleHeight, width: w, height: TABBAR_H });
+  layoutTop(w);
   const sidebarHeight = Math.max(0, h - titleHeight);
   if (sidebarShown) {
     sidebar.setBounds({ x: 0, y: titleHeight, width: SIDEBAR_VIEW_W, height: sidebarHeight });
@@ -254,7 +272,7 @@ function layout() {
     sidebar.setBounds({ x: 0, y, width: HANDLE_COL_W, height: Math.min(PILL_BOX_H, sidebarHeight) });
   }
   // Pages sit under the tab strip; the sidebar floats over them
-  const pageY = titleHeight + TABBAR_H;
+  const pageY = immersive ? 0 : topHeight;
   const page = { x: 0, y: pageY, width: w, height: Math.max(0, h - pageY) };
   tabViews.forEach((v) => v.setBounds(page));
   if (historyPanel) {
@@ -263,6 +281,72 @@ function layout() {
   }
   if (downloadsOpen) layoutDownloads();
   if (tabPrompt) tabPrompt.view.setBounds({ x: 0, y: 0, width: w, height: h });
+}
+
+function updateTopOffset(offset) {
+  if (topOffset === offset) return;
+  const focusedChrome = offset === -topHeight && (chromeView.webContents.isFocused() || tabbar.webContents.isFocused());
+  topOffset = offset;
+  layoutTop();
+  if (focusedChrome && win.isFocused()) (tabPrompt?.view.webContents || (downloadsOpen && downloadsView.webContents)
+    || historyPanel?.view.webContents || activeWc())?.focus();
+}
+
+function trackImmersiveEdges() {
+  const now = performance.now();
+  const revealed = topEdge.update(screen.getCursorScreenPoint(), win.getContentBounds(), now, Boolean(chromePopup));
+  if (revealed !== topRevealed) {
+    topRevealed = revealed;
+    const to = revealed ? 0 : -topHeight;
+    const reduce = systemPreferences?.getAnimationSettings()?.prefersReducedMotion;
+    topMotion = reduce ? null : { from: topOffset, to, start: now };
+    if (reduce) updateTopOffset(to);
+    if (downloadsOpen) layoutDownloads();
+  }
+  if (topMotion) {
+    const offset = slidePosition(topMotion.from, topMotion.to, now - topMotion.start);
+    if (offset === topMotion.to) topMotion = null;
+    updateTopOffset(offset);
+  }
+}
+
+function syncEdgeTracking() {
+  const canTrack = immersive && !win.isDestroyed() && win.isVisible() && !win.isMinimized()
+    && (win.isFocused() || Boolean(chromePopup));
+  if (canTrack) {
+    if (!immersiveTimer) immersiveTimer = setInterval(trackImmersiveEdges, 16).unref();
+    trackImmersiveEdges();
+  } else {
+    clearInterval(immersiveTimer);
+    immersiveTimer = null;
+    topMotion = null;
+    topEdge.reset();
+    topRevealed = false;
+    if (immersive && !win.isDestroyed()) {
+      updateTopOffset(-topHeight);
+      if (downloadsOpen) layoutDownloads();
+    }
+  }
+}
+
+function toggleImmersive() {
+  immersive = !immersive;
+  if (chromePopup) {
+    const menu = chromePopup;
+    chromePopup = null;
+    menu.closePopup(win);
+  }
+  topOffset = immersive ? -topHeight : 0;
+  topMotion = null;
+  topRevealed = false;
+  topEdge.reset();
+  raiseOverlays();
+  layout();
+  if (immersive && (chromeView.webContents.isFocused() || tabbar.webContents.isFocused())) {
+    (tabPrompt?.view.webContents || historyPanel?.view.webContents || activeWc())?.focus();
+  }
+  syncEdgeTracking();
+  pushState();
 }
 
 function updateTitle() {
@@ -484,7 +568,7 @@ function pushDownloads(snapshot) {
 // The panel hangs under the strip at the right edge. Only its list scrolls.
 function layoutDownloads() {
   const [w, h] = win.getContentSize();
-  const y = titleHeight + TABBAR_H - 6;
+  const y = immersive && !topRevealed ? 0 : topHeight - 6;
   const width = Math.min(DL_VIEW_W, Math.max(0, w - 8));
   const height = Math.min(DL_VIEW_H, Math.max(0, h - y - 8));
   downloadsView.setBounds({ x: w - width, y, width, height });
@@ -985,6 +1069,7 @@ const menuActions = {
   openDevTools: () => activeWc()?.openDevTools({ mode: 'detach' }),
   toggleDownloads,
   toggleHistory,
+  toggleImmersive: customFrame ? toggleImmersive : undefined,
   showClearHistory: () => showHistory(true),
   setAskDownload,
   chooseDownloadFolder,
@@ -1004,6 +1089,7 @@ function menuContext() {
     accounts,
     activeId,
     settings,
+    immersive,
     hasTools: Boolean(adapterFor(currentUrl())),
     zoom: accountById(activeId)?.zoom || 1,
     actions: menuActions,
@@ -1029,7 +1115,7 @@ const fromChrome = (sender) => Boolean(chromeView && sender === chromeView.webCo
 
 function openChromeMenu(id, x, y) {
   const group = appMenuTemplate.find((item) => item.label === id);
-  if (!group || !Number.isFinite(x) || !Number.isFinite(y)) return;
+  if (!group || !Number.isFinite(x) || !Number.isFinite(y) || (immersive && !topRevealed)) return;
   const bounds = win.getContentBounds();
   const menu = Menu.buildFromTemplate(group.submenu);
   chromePopup?.closePopup(win);
@@ -1037,8 +1123,12 @@ function openChromeMenu(id, x, y) {
   menu.popup({
     window: win,
     x: bounds.x + Math.max(0, Math.min(bounds.width - 1, Math.round(x))),
-    y: bounds.y + Math.max(0, Math.min(titleHeight, Math.round(y))),
-    callback: () => { if (chromePopup === menu) chromePopup = null; },
+    y: bounds.y + Math.max(0, Math.min(titleHeight, Math.round(y)) + (immersive ? topOffset : 0)),
+    callback: () => {
+      if (chromePopup !== menu) return;
+      chromePopup = null;
+      syncEdgeTracking();
+    },
   });
 }
 
@@ -1216,6 +1306,7 @@ function createWindow() {
   win.on('move', trackBounds);
   win.on('maximize', trackBounds);
   win.on('unmaximize', trackBounds);
+  for (const event of ['focus', 'blur', 'show', 'hide', 'minimize', 'restore', 'closed']) win.on(event, syncEdgeTracking);
   const closeTransient = () => { closeTabPrompt(false); closeHistory(false); };
   win.on('hide', closeTransient);
   win.on('closed', closeTransient);
