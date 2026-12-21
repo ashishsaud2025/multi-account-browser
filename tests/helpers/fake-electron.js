@@ -16,7 +16,11 @@ function createFakeElectron() {
     constructor() { this.url = ''; this.title = ''; this.zoom = 1; this.loaded = []; this.sent = []; this.scripts = []; this.listeners = {}; this.destroyed = false; }
     on(name, fn) { (this.listeners[name] ||= []).push(fn); }
     // Emit simulated navigation and loading events.
-    emit(name, ...args) { (this.listeners[name] || []).forEach((fn) => fn({}, ...args)); }
+    emit(name, ...args) {
+      let prevented = false;
+      (this.listeners[name] || []).forEach((fn) => fn({ preventDefault: () => { prevented = true; } }, ...args));
+      return prevented;
+    }
     setWindowOpenHandler(fn) { this.openHandler = fn; }
     loadURL(url) { this.url = url; this.loaded.push(['url', url]); return Promise.resolve(); }
     loadFile(file, opts) { this.url = 'file://' + file; this.loaded.push(['file', file, opts]); return Promise.resolve(); }
@@ -51,19 +55,36 @@ function createFakeElectron() {
         removeChildView: (v) => { this.children = this.children.filter((c) => c !== v); },
       };
     }
-    close() { this.webContents.close(); this.emit('closed'); }
+    close() {
+      let prevented = false;
+      this.emit('close', { preventDefault: () => { prevented = true; } });
+      if (!prevented) { this.webContents.close(); this.emit('closed'); }
+    }
     removeMenu() {}
     loadFile(file) { return this.webContents.loadFile(file); }
     getContentSize() { return [1280, 860]; }
+    getContentBounds() { const [width, height] = this.getContentSize(); return { x: 0, y: 0, width, height }; }
     getNormalBounds() { return { x: 0, y: 0, width: 1280, height: 860 }; }
-    isMaximized() { return false; } isMinimized() { return false; } isFullScreen() { return false; }
-    isVisible() { return true; } isFocused() { return true; } isDestroyed() { return this.webContents.isDestroyed(); }
-    maximize() {} show() {} hide() {} focus() {} restore() {}
-    setTitle(t) { this.title = t; }
+    isMaximized() { return Boolean(this.maximized); } isMinimized() { return Boolean(this.minimized); } isFullScreen() { return false; }
+    isVisible() { return !this.hidden; } isFocused() { return !this.blurred; } isDestroyed() { return this.webContents.isDestroyed(); }
+    maximize() { this.maximized = true; this.emit('maximize'); }
+    unmaximize() { this.maximized = false; this.emit('unmaximize'); }
+    minimize() { this.minimized = true; this.emit('minimize'); }
+    show() { this.hidden = false; this.emit('show'); }
+    hide() { this.hidden = true; this.emit('hide'); }
+    focus() {} restore() { this.minimized = false; this.emit('restore'); }
+    setTitle(t) { this.title = t; } getTitle() { return this.title; }
   }
 
   const Menu = {
-    buildFromTemplate: (t) => t,
+    buildFromTemplate: (t) => {
+      const menu = [...t];
+      Object.defineProperties(menu, {
+        popup: { value: (options) => { log.popup = { menu, options }; } },
+        closePopup: { value: () => { if (log.popup?.menu === menu) log.popup.options.callback(); } },
+      });
+      return menu;
+    },
     setApplicationMenu: (t) => log.menus.push(t),
   };
   class Tray {

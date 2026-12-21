@@ -19,7 +19,8 @@ const sidebarView = () => fake.log.views[0];
 const toastView = () => fake.log.views[1];
 const tabbarView = () => fake.log.views[2];
 const downloadsView = () => fake.log.views[3];
-const pageViews = () => fake.log.views.slice(4); // one per tab that has been shown
+const pageViews = () => fake.log.views.filter((v) => v.opts.webPreferences?.partition); // one per tab that has been shown
+const titleHeight = process.platform === 'win32' ? 36 : 0;
 
 test.before(async () => {
   require('../src/main/index.js');
@@ -56,9 +57,9 @@ test('every file the main process loads exists', () => {
 
 test('the sidebar starts transparent and full size, floating over a full-width page under the tab strip', () => {
   assert.equal(sidebarView().background, '#00000000');
-  assert.deepEqual(sidebarView().bounds, { x: 0, y: 0, width: 330, height: 860 });
-  assert.deepEqual(tabbarView().bounds, { x: 0, y: 0, width: 1280, height: 52 });
-  assert.deepEqual(pageViews()[0].bounds, { x: 0, y: 52, width: 1280, height: 808 });
+  assert.deepEqual(sidebarView().bounds, { x: 0, y: titleHeight, width: 330, height: 860 - titleHeight });
+  assert.deepEqual(tabbarView().bounds, { x: 0, y: titleHeight, width: 1280, height: 52 });
+  assert.deepEqual(pageViews()[0].bounds, { x: 0, y: 52 + titleHeight, width: 1280, height: 808 - titleHeight });
 });
 
 test('adding an account opens it and validates the address', async () => {
@@ -133,10 +134,10 @@ test('collapsing the sidebar slides, then shrinks the view to just the pill', as
   assert.equal((await state()).open, false);
   assert.equal(sidebarView().bounds.width, 330); // still full size while the CSS slide runs
   await tick(350);
-  assert.deepEqual(sidebarView().bounds, { x: 0, y: 374, width: 42, height: 112 });
+  assert.deepEqual(sidebarView().bounds, { x: 0, y: 374 + titleHeight / 2, width: 42, height: 112 });
 
   await call('sidebar:set', true);
-  assert.deepEqual(sidebarView().bounds, { x: 0, y: 0, width: 330, height: 860 }); // full size again at once
+  assert.deepEqual(sidebarView().bounds, { x: 0, y: titleHeight, width: 330, height: 860 - titleHeight }); // full size again at once
   assert.equal((await state()).open, true);
 });
 
