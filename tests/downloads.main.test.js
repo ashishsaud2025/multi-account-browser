@@ -50,7 +50,8 @@ test('Ctrl+J opens it under the tab strip at the right edge, on top, and gives i
   menuItem('View', 'Downloads').click();
   assert.ok(win().children.includes(popover()));
   assert.equal(win().children.at(-1), popover());
-  assert.deepEqual(popover().bounds, { x: 680, y: 46, width: 600, height: 460 });
+  const titleHeight = process.platform === 'win32' ? 36 : 0;
+  assert.deepEqual(popover().bounds, { x: 680, y: 46 + titleHeight, width: 600, height: 460 });
   assert.equal(pushed(tabbar()).open, true);
   assert.equal(pushed(popover()).open, true);
 });
@@ -60,7 +61,8 @@ test('the open panel fits inside a smaller browser window and grows back on resi
   try {
     win().getContentSize = () => [700, 440];
     win().emit('resize');
-    assert.deepEqual(popover().bounds, { x: 100, y: 46, width: 600, height: 386 });
+    const titleHeight = process.platform === 'win32' ? 36 : 0;
+    assert.deepEqual(popover().bounds, { x: 100, y: 46 + titleHeight, width: 600, height: 386 - titleHeight });
   } finally {
     win().getContentSize = getContentSize;
     win().emit('resize');

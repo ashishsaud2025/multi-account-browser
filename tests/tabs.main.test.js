@@ -29,8 +29,9 @@ test.before(async () => {
 test.after(() => { Module._load = originalLoad; });
 
 test('the tab strip sits across the top and the page starts below it', async () => {
-  assert.deepEqual(tabbar().bounds, { x: 0, y: 0, width: 1280, height: 52 });
-  assert.equal(pages()[0].bounds.y, 52);
+  const titleHeight = process.platform === 'win32' ? 36 : 0;
+  assert.deepEqual(tabbar().bounds, { x: 0, y: titleHeight, width: 1280, height: 52 });
+  assert.equal(pages()[0].bounds.y, 52 + titleHeight);
   const s = await tabsState();
   assert.equal(s.tabs.length, 1);
   assert.equal(s.activeTab, s.tabs[0].id);

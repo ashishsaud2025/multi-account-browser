@@ -24,8 +24,14 @@ const { createDownloads } = require('./downloads');
 const { createRecentUrls } = require('./recent-urls');
 const { createPastSearches } = require('./past-searches');
 const { createGoogleSuggestions } = require('./google-suggestions');
+const { CHROME_HEIGHT, dispatchShortcut } = require('./window-chrome');
+
+const customFrame = process.platform === 'win32';
+const titleHeight = customFrame ? CHROME_HEIGHT : 0;
 
 let win, sidebar, tabbar, toastView, downloadsView, tray;
+let chromeView, chromePopup;
+let appMenuTemplate = [];
 let tabPrompt;
 let historyPanel;
 let recentUrls, pastSearches;
@@ -122,8 +128,15 @@ function hideToast() {
 function raiseOverlays() {
   if (historyPanel) win.contentView.addChildView(historyPanel.view);
   win.contentView.addChildView(sidebar);
+  if (chromeView) win.contentView.addChildView(chromeView);
   if (downloadsOpen) win.contentView.addChildView(downloadsView);
   if (tabPrompt) win.contentView.addChildView(tabPrompt.view);
+}
+
+function makeView(options) {
+  const view = new WebContentsView(options);
+  if (customFrame) view.webContents.on('before-input-event', (event, input) => dispatchShortcut(event, input, appMenuTemplate));
+  return view;
 }
 
 // Keeps a tab's saved address and title in step with what its page shows.
@@ -148,7 +161,7 @@ function ensureTabView(acc, tab) {
     downloads.attach(session.fromPartition(partitionOf(acc.id)), acc.id);
   }
 
-  const view = new WebContentsView({
+  const view = makeView({
     webPreferences: { partition: partitionOf(acc.id) }, // isolated cookies + storage
   });
   const wc = view.webContents;
@@ -231,15 +244,18 @@ function ensureTabView(acc, tab) {
 function layout() {
   if (!win || win.isDestroyed()) return;
   const [w, h] = win.getContentSize();
-  tabbar.setBounds({ x: 0, y: 0, width: w, height: TABBAR_H });
+  chromeView?.setBounds({ x: 0, y: 0, width: w, height: titleHeight });
+  tabbar.setBounds({ x: 0, y: titleHeight, width: w, height: TABBAR_H });
+  const sidebarHeight = Math.max(0, h - titleHeight);
   if (sidebarShown) {
-    sidebar.setBounds({ x: 0, y: 0, width: SIDEBAR_VIEW_W, height: h });
+    sidebar.setBounds({ x: 0, y: titleHeight, width: SIDEBAR_VIEW_W, height: sidebarHeight });
   } else {
-    const y = Math.max(0, Math.round((h - PILL_BOX_H) / 2));
-    sidebar.setBounds({ x: 0, y, width: HANDLE_COL_W, height: Math.min(PILL_BOX_H, h) });
+    const y = titleHeight + Math.max(0, Math.round((sidebarHeight - PILL_BOX_H) / 2));
+    sidebar.setBounds({ x: 0, y, width: HANDLE_COL_W, height: Math.min(PILL_BOX_H, sidebarHeight) });
   }
   // Pages sit under the tab strip; the sidebar floats over them
-  const page = { x: 0, y: TABBAR_H, width: w, height: Math.max(0, h - TABBAR_H) };
+  const pageY = titleHeight + TABBAR_H;
+  const page = { x: 0, y: pageY, width: w, height: Math.max(0, h - pageY) };
   tabViews.forEach((v) => v.setBounds(page));
   if (historyPanel) {
     const x = sidebarShown ? SIDEBAR_VIEW_W : HANDLE_COL_W;
@@ -255,6 +271,7 @@ function updateTitle() {
   const wc = activeWc();
   const t = wc ? wc.getTitle() : '';
   win.setTitle(t ? `${label(a)} – ${t}` : label(a));
+  pushChrome();
 }
 
 function showActive(focusPage = true) {
@@ -467,7 +484,7 @@ function pushDownloads(snapshot) {
 // The panel hangs under the strip at the right edge. Only its list scrolls.
 function layoutDownloads() {
   const [w, h] = win.getContentSize();
-  const y = TABBAR_H - 6;
+  const y = titleHeight + TABBAR_H - 6;
   const width = Math.min(DL_VIEW_W, Math.max(0, w - 8));
   const height = Math.min(DL_VIEW_H, Math.max(0, h - y - 8));
   downloadsView.setBounds({ x: w - width, y, width, height });
@@ -561,7 +578,7 @@ function showHistory(clear = false) {
     }
     return;
   }
-  const view = new WebContentsView({ webPreferences: {
+  const view = makeView({ webPreferences: {
     preload: preload('history.js'), contextIsolation: true, nodeIntegration: false,
   } });
   const panel = { view, accountId: activeId, tabId: activeTab().id, clearOnLoad: clear, ready: false };
@@ -644,7 +661,7 @@ function newTab() {
   if (!canOpenTab(acc)) return;
   const previousFocus = [sidebar.webContents, tabbar.webContents, historyPanel?.view.webContents, activeWc()].find((wc) => wc?.isFocused());
   hideDownloads();
-  const view = new WebContentsView({
+  const view = makeView({
     webPreferences: {
       preload: preload('new-tab.js'),
       contextIsolation: true,
@@ -994,9 +1011,47 @@ function menuContext() {
 }
 
 function buildMenu() {
-  Menu.setApplicationMenu(Menu.buildFromTemplate(buildAppMenuTemplate(menuContext())));
+  appMenuTemplate = buildAppMenuTemplate(menuContext());
+  Menu.setApplicationMenu(Menu.buildFromTemplate(appMenuTemplate));
+  if (customFrame && win && !win.isDestroyed()) win.removeMenu();
+  pushChrome();
 }
 
+function stateForChrome() {
+  return { title: win.getTitle() || APP_NAME, maximized: win.isMaximized(), menus: appMenuTemplate.map((item) => item.label) };
+}
+
+function pushChrome() {
+  if (chromeView && !chromeView.webContents.isDestroyed() && !win.isDestroyed()) chromeView.webContents.send('chrome:state', stateForChrome());
+}
+
+const fromChrome = (sender) => Boolean(chromeView && sender === chromeView.webContents && !win.isDestroyed());
+
+function openChromeMenu(id, x, y) {
+  const group = appMenuTemplate.find((item) => item.label === id);
+  if (!group || !Number.isFinite(x) || !Number.isFinite(y)) return;
+  const bounds = win.getContentBounds();
+  const menu = Menu.buildFromTemplate(group.submenu);
+  chromePopup?.closePopup(win);
+  chromePopup = menu;
+  menu.popup({
+    window: win,
+    x: bounds.x + Math.max(0, Math.min(bounds.width - 1, Math.round(x))),
+    y: bounds.y + Math.max(0, Math.min(titleHeight, Math.round(y))),
+    callback: () => { if (chromePopup === menu) chromePopup = null; },
+  });
+}
+
+ipcMain.handle('chrome:get', ({ sender }) => { if (fromChrome(sender)) return stateForChrome(); });
+ipcMain.handle('chrome:menu', ({ sender }, id, x, y) => { if (fromChrome(sender)) openChromeMenu(id, x, y); });
+ipcMain.handle('chrome:action', ({ sender }, action) => {
+  if (!fromChrome(sender)) return;
+  if (action === 'minimize') win.minimize();
+  else if (action === 'maximize-toggle') {
+    if (win.isMaximized()) win.unmaximize();
+    else win.maximize();
+  } else if (action === 'close') win.close();
+});
 ipcMain.handle('accounts:get', () => stateForSidebar());
 ipcMain.handle('accounts:switch', (_e, id) => switchTo(id));
 ipcMain.handle('accounts:add', (_e, name, url) => addAccount(name, url));
@@ -1090,15 +1145,20 @@ function createWindow() {
       : { width: 1280, height: 860 }),
     minWidth: 700,
     minHeight: 500,
+    ...(customFrame ? { frame: false, autoHideMenuBar: true } : {}),
     title: APP_NAME,
     backgroundColor: nativeTheme.shouldUseDarkColors ? '#1A1B23' : '#F3F2FE', // the colour behind the tab strip
     icon: asset('icons', 'icon.png'),
   });
+  if (customFrame) {
+    win.removeMenu();
+    win.webContents.on('before-input-event', (event, input) => dispatchShortcut(event, input, appMenuTemplate));
+  }
   if (settings.maximized) win.maximize();
 
   sidebarShown = settings.sidebarOpen;
 
-  sidebar = new WebContentsView({
+  sidebar = makeView({
     webPreferences: {
       preload: preload('sidebar.js'),
       contextIsolation: true,
@@ -1109,7 +1169,7 @@ function createWindow() {
   win.contentView.addChildView(sidebar);
   sidebar.webContents.loadFile(renderer('sidebar', 'index.html'));
 
-  toastView = new WebContentsView({
+  toastView = makeView({
     webPreferences: {
       preload: preload('toast.js'),
       contextIsolation: true,
@@ -1119,7 +1179,7 @@ function createWindow() {
   toastView.setBackgroundColor('#00000000');
   toastView.webContents.loadFile(renderer('toast', 'index.html'));
 
-  tabbar = new WebContentsView({
+  tabbar = makeView({
     webPreferences: {
       preload: preload('tabs.js'),
       contextIsolation: true,
@@ -1129,7 +1189,7 @@ function createWindow() {
   win.contentView.addChildView(tabbar);
   tabbar.webContents.loadFile(renderer('tabs', 'index.html'));
 
-  downloadsView = new WebContentsView({
+  downloadsView = makeView({
     webPreferences: {
       preload: preload('downloads.js'),
       contextIsolation: true,
@@ -1149,6 +1209,7 @@ function createWindow() {
       settings.bounds = win.getNormalBounds();
     }
     settings.maximized = win.isMaximized();
+    pushChrome();
     saveSoon();
   };
   win.on('resize', () => { layout(); trackBounds(); });
@@ -1175,6 +1236,13 @@ function createWindow() {
   });
 
   showActive(!settings.sidebarOpen); // sidebar open on start: don't steal focus
+  if (customFrame) {
+    chromeView = makeView({ webPreferences: { preload: preload('window-chrome.js'), contextIsolation: true, nodeIntegration: false } });
+    raiseOverlays();
+    layout();
+    chromeView.webContents.loadFile(renderer('window-chrome', 'index.html'));
+    win.on('closed', () => { if (!chromeView.webContents.isDestroyed()) chromeView.webContents.close(); });
+  }
 }
 
 if (!app.requestSingleInstanceLock()) {
