@@ -25,12 +25,13 @@ const { createRecentUrls } = require('./recent-urls');
 const { createPastSearches } = require('./past-searches');
 const { createGoogleSuggestions } = require('./google-suggestions');
 const { CHROME_HEIGHT, dispatchShortcut } = require('./window-chrome');
-const { createHoverEdge, slidePosition } = require('./immersive');
+const { createHoverEdge, slidePosition, isLeftHot } = require('./immersive');
 
 const customFrame = process.platform === 'win32';
 const titleHeight = customFrame ? CHROME_HEIGHT : 0;
 const topHeight = titleHeight + TABBAR_H;
 const topEdge = createHoverEdge('top', topHeight);
+const leftEdge = createHoverEdge('left', SIDEBAR_VIEW_W);
 
 let win, sidebar, tabbar, toastView, downloadsView, tray;
 let chromeView, chromePopup;
@@ -40,6 +41,9 @@ let immersiveTimer;
 let topOffset = 0;
 let topMotion;
 let topRevealed = false;
+let immersiveSidebarOpen = false;
+let sidebarPinned = false;
+let blockLeftUntilExit = false;
 let tabPrompt;
 let historyPanel;
 let recentUrls, pastSearches;
@@ -63,6 +67,7 @@ let quitting = false;
 const partitionOf = (id) => `persist:acc-${id}`;
 const dataFile = () => path.join(app.getPath('userData'), 'accounts.json');
 const accountById = (id) => accounts.find((a) => a.id === id);
+const sidebarOpen = () => immersive ? immersiveSidebarOpen : settings.sidebarOpen;
 
 const setupSession = createPermissions({
   partitionOf,
@@ -202,7 +207,7 @@ function ensureTabView(acc, tab) {
 
   // Clicking into the page tucks the sidebar away
   wc.on('focus', () => {
-    if (settings.sidebarOpen) setSidebarOpen(false);
+    if (!immersive && settings.sidebarOpen) setSidebarOpen(false);
   });
 
   // Per-account zoom
@@ -264,19 +269,22 @@ function layout() {
   if (!win || win.isDestroyed()) return;
   const [w, h] = win.getContentSize();
   layoutTop(w);
-  const sidebarHeight = Math.max(0, h - titleHeight);
+  // Leave room for the top overlay without moving the sidebar when it slides in.
+  const sidebarY = immersive ? topHeight : titleHeight;
+  const sidebarHeight = Math.max(0, h - sidebarY);
   if (sidebarShown) {
-    sidebar.setBounds({ x: 0, y: titleHeight, width: SIDEBAR_VIEW_W, height: sidebarHeight });
+    sidebar.setBounds({ x: 0, y: sidebarY, width: SIDEBAR_VIEW_W, height: sidebarHeight });
   } else {
-    const y = titleHeight + Math.max(0, Math.round((sidebarHeight - PILL_BOX_H) / 2));
+    const y = sidebarY + Math.max(0, Math.round((sidebarHeight - PILL_BOX_H) / 2));
     sidebar.setBounds({ x: 0, y, width: HANDLE_COL_W, height: Math.min(PILL_BOX_H, sidebarHeight) });
   }
+  sidebar.setVisible(!immersive || sidebarShown);
   // Pages sit under the tab strip; the sidebar floats over them
   const pageY = immersive ? 0 : topHeight;
   const page = { x: 0, y: pageY, width: w, height: Math.max(0, h - pageY) };
   tabViews.forEach((v) => v.setBounds(page));
   if (historyPanel) {
-    const x = sidebarShown ? SIDEBAR_VIEW_W : HANDLE_COL_W;
+    const x = immersive ? 0 : sidebarShown ? SIDEBAR_VIEW_W : HANDLE_COL_W;
     historyPanel.view.setBounds({ ...page, x, width: Math.max(0, w - x) });
   }
   if (downloadsOpen) layoutDownloads();
@@ -294,7 +302,9 @@ function updateTopOffset(offset) {
 
 function trackImmersiveEdges() {
   const now = performance.now();
-  const revealed = topEdge.update(screen.getCursorScreenPoint(), win.getContentBounds(), now, Boolean(chromePopup));
+  const point = screen.getCursorScreenPoint();
+  const bounds = win.getContentBounds();
+  const revealed = topEdge.update(point, bounds, now, Boolean(chromePopup));
   if (revealed !== topRevealed) {
     topRevealed = revealed;
     const to = revealed ? 0 : -topHeight;
@@ -308,6 +318,18 @@ function trackImmersiveEdges() {
     if (offset === topMotion.to) topMotion = null;
     updateTopOffset(offset);
   }
+  trackImmersiveSidebar(point, bounds, now);
+}
+
+function trackImmersiveSidebar(point, bounds, now) {
+  if (sidebarPinned || tabPrompt || chromePopup) return;
+  if (blockLeftUntilExit) {
+    if (!isLeftHot(point, bounds)) blockLeftUntilExit = false;
+    else return;
+  }
+  const interacting = immersiveSidebarOpen && sidebar.webContents.isFocused();
+  const open = interacting || (settings.hoverOpen && leftEdge.update(point, bounds, now));
+  if (open !== immersiveSidebarOpen) setSidebarOpen(open, { focus: false, fromHover: true });
 }
 
 function syncEdgeTracking() {
@@ -321,15 +343,19 @@ function syncEdgeTracking() {
     immersiveTimer = null;
     topMotion = null;
     topEdge.reset();
+    leftEdge.reset();
     topRevealed = false;
     if (immersive && !win.isDestroyed()) {
       updateTopOffset(-topHeight);
       if (downloadsOpen) layoutDownloads();
+      if (immersiveSidebarOpen && !sidebarPinned) setSidebarOpen(false, { focus: false, fromHover: true });
     }
   }
 }
 
 function toggleImmersive() {
+  const chromeFocused = chromeView.webContents.isFocused() || tabbar.webContents.isFocused();
+  const sidebarFocused = sidebar.webContents.isFocused();
   immersive = !immersive;
   if (chromePopup) {
     const menu = chromePopup;
@@ -340,10 +366,16 @@ function toggleImmersive() {
   topMotion = null;
   topRevealed = false;
   topEdge.reset();
+  leftEdge.reset();
+  blockLeftUntilExit = false;
+  sidebarPinned = false;
+  immersiveSidebarOpen = false;
+  clearTimeout(closeTimer);
+  sidebarShown = sidebarOpen();
   raiseOverlays();
   layout();
-  if (immersive && (chromeView.webContents.isFocused() || tabbar.webContents.isFocused())) {
-    (tabPrompt?.view.webContents || historyPanel?.view.webContents || activeWc())?.focus();
+  if ((immersive && chromeFocused) || (sidebarFocused && !sidebarOpen())) {
+    (tabPrompt?.view.webContents || (downloadsOpen && downloadsView.webContents) || historyPanel?.view.webContents || activeWc())?.focus();
   }
   syncEdgeTracking();
   pushState();
@@ -381,9 +413,18 @@ function disposeTab(tabId) {
 
 // The slide itself is a CSS transition inside the sidebar page. Here we only switch the view between
 // full size (open) and pill-only (collapsed), after the slide has finished.
-function setSidebarOpen(open, { focus = true } = {}) {
-  settings.sidebarOpen = open;
-  saveSoon();
+function setSidebarOpen(open, { focus = true, fromHover = false } = {}) {
+  if (immersive) {
+    immersiveSidebarOpen = open;
+    if (!fromHover) {
+      sidebarPinned = open;
+      blockLeftUntilExit = !open;
+      leftEdge.reset();
+    }
+  } else {
+    settings.sidebarOpen = open;
+    saveSoon();
+  }
   clearTimeout(closeTimer);
 
   if (open) {
@@ -393,11 +434,17 @@ function setSidebarOpen(open, { focus = true } = {}) {
     if (focus) sidebar.webContents.focus();
   } else {
     pushState(); // the page starts sliding out
+    if (immersive && focus && sidebar.webContents.isFocused()) (historyPanel?.view.webContents || activeWc())?.focus();
     closeTimer = setTimeout(() => {
       sidebarShown = false;
       layout();
     }, SLIDE_MS);
   }
+}
+
+function toggleSidebar() {
+  closeTabPrompt(false);
+  setSidebarOpen(!sidebarOpen());
 }
 
 function findAccount() {
@@ -422,7 +469,8 @@ function stateForSidebar() {
   return {
     accounts: accounts.map((a) => ({ ...a, badge: badgeColor(a), tabs: a.tabs.map(tabForPage) })),
     activeId,
-    open: settings.sidebarOpen,
+    open: sidebarOpen(),
+    immersive,
     hoverOpen: settings.hoverOpen,
     url,
     tools: Boolean(adapterFor(url)),
@@ -437,7 +485,8 @@ function stateForTabbar() {
     tabs: a.tabs.map(tabForPage),
     activeTab: a.activeTab,
     historyOpen: Boolean(historyPanel),
-    open: settings.sidebarOpen,
+    open: sidebarOpen(),
+    immersive,
     maxTabs: MAX_TABS,
   };
 }
@@ -1064,7 +1113,7 @@ const menuActions = {
   focusAddress,
   navigate,
   chat: chatAction,
-  toggleSidebar: () => { closeTabPrompt(false); setSidebarOpen(!settings.sidebarOpen); },
+  toggleSidebar,
   setZoom,
   openDevTools: () => activeWc()?.openDevTools({ mode: 'detach' }),
   toggleDownloads,
@@ -1218,8 +1267,8 @@ ipcMain.handle('downloads:remove', (_e, id) => downloads.remove(String(id)));
 ipcMain.handle('downloads:clear', () => downloads.clearFinished());
 ipcMain.handle('downloads:show', (_e, id) => showInFolder(String(id)));
 ipcMain.handle('downloads:folder', () => openDownloadFolder());
-ipcMain.handle('sidebar:toggle', () => setSidebarOpen(!settings.sidebarOpen));
-ipcMain.handle('sidebar:set', (_e, open) => setSidebarOpen(Boolean(open), { focus: false }));
+ipcMain.handle('sidebar:toggle', () => toggleSidebar());
+ipcMain.handle('sidebar:set', (_e, open) => { if (!immersive) setSidebarOpen(Boolean(open), { focus: false }); });
 ipcMain.handle('chat:action', (_e, action) => chatAction(action));
 ipcMain.handle('nav:action', (_e, action) => navigate(action));
 ipcMain.handle('nav:go', (_e, text) => goTo(text));

@@ -68,3 +68,43 @@ test('lifting reduced motion is optional and blur hides the immersive controls',
   menu('View', 'Immersive mode').click();
   fake.log.reducedMotion = false;
 });
+
+test('the immersive left edge has no collapsed handle and does not steal focus', windowsOnly, async () => {
+  const sidebar = fake.log.views[0];
+  const page = site().webContents;
+  page.focus();
+  pointer = { x: -700, y: 400 };
+  menu('View', 'Immersive mode').click();
+  assert.equal(sidebar.visible, false);
+  pointer = { x: -1099, y: 400 };
+  await until(() => sidebar.visible && sidebar.bounds.width === 330, 'left edge reveals the account list');
+  assert.equal(fake.log.focused, page);
+  sidebar.webContents.focus(); // e.g. the user put focus into the address field
+  pointer = { x: -700, y: 500 };
+  await pause(300);
+  assert.ok(sidebar.visible, 'focused sidebar must not disappear while typing');
+  page.focus();
+  await until(() => !sidebar.visible, 'moving away hides the sidebar and its collapsed handle');
+  menu('View', 'Immersive mode').click();
+  assert.ok(sidebar.visible);
+  assert.equal(sidebar.bounds.width, 330, 'normal mode restores its open preference');
+});
+
+test('Ctrl+B works in immersive mode even with hover disabled and restores a collapsed preference', windowsOnly, async () => {
+  const sidebar = fake.log.views[0];
+  const page = site().webContents;
+  await fake.handlers['sidebar:set'](null, false);
+  menu('Settings', 'Open sidebar when hovering the left edge').click({ checked: false });
+  pointer = { x: -1099, y: 400 };
+  menu('View', 'Immersive mode').click();
+  await pause(90);
+  assert.equal(sidebar.visible, false);
+  assert.equal(page.emit('before-input-event', { type: 'keyDown', key: 'b', control: true }), true);
+  assert.ok(sidebar.visible);
+  assert.equal(sidebar.bounds.width, 330);
+  sidebar.webContents.emit('before-input-event', { type: 'keyDown', key: 'b', control: true });
+  await until(() => !sidebar.visible, 'keyboard toggle can close the left edge');
+  menu('View', 'Immersive mode').click();
+  assert.ok(sidebar.visible);
+  assert.equal(sidebar.bounds.width, 42, 'normal mode restores its collapsed handle');
+});
