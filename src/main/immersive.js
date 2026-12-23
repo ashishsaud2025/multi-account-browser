@@ -28,4 +28,9 @@ function slidePosition(from, to, elapsed) {
   return Math.round(from + (to - from) * easing) || 0;
 }
 
-module.exports = { createHoverEdge, slidePosition };
+function isLeftHot(point, bounds) {
+  return point.x >= bounds.x && point.x < bounds.x + EDGE_SIZE
+    && point.y >= bounds.y && point.y < bounds.y + bounds.height;
+}
+
+module.exports = { createHoverEdge, slidePosition, isLeftHot };

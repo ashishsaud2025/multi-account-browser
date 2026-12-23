@@ -191,7 +191,7 @@
 
   function apply(s) {
     state = s;
-    document.documentElement.classList.toggle('sb-open', Boolean(s.open));
+    document.documentElement.classList.toggle('sb-open', Boolean(s.open) && !s.immersive);
     $('history').classList.toggle('history-open', Boolean(s.historyOpen));
     $('history').setAttribute('aria-pressed', String(Boolean(s.historyOpen)));
     $('historyLabel').hidden = !s.historyOpen;

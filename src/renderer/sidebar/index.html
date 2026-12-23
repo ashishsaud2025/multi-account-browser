@@ -17,6 +17,7 @@
     transition: transform var(--t-drawer) var(--ease-drawer);
   }
   html.closed #shell { transform: translateX(-288px); }
+  html.immersive.closed #handleCol { visibility: hidden; }
   html:not(.ready) #shell { visibility: hidden; transition: none; }
   @media (prefers-reduced-motion: reduce) {
     #shell { transition: none; }
@@ -617,12 +618,13 @@
 
   handle.onclick = () => { openedByHover = false; api.toggleSidebar(); };
   handle.onmouseenter = () => {
-    if (!state.hoverOpen || state.open) return;
+    if (state.immersive || !state.hoverOpen || state.open) return;
     hoverTimer = setTimeout(() => { openedByHover = true; api.setSidebar(true); }, 150);
   };
   handle.onmouseleave = () => clearTimeout(hoverTimer);
   document.documentElement.addEventListener('mouseleave', () => {
     clearTimeout(hoverTimer);
+    if (state.immersive) return;
     const typing = document.activeElement && document.activeElement.tagName === 'INPUT';
     if (openedByHover && state.open && !editing && !adding && !typing) {
       openedByHover = false;
@@ -637,6 +639,8 @@
   function apply(s) {
     state = s;
     document.documentElement.classList.toggle('closed', !s.open);
+    document.documentElement.classList.toggle('immersive', Boolean(s.immersive));
+    if (s.immersive) clearTimeout(hoverTimer);
     $('chev').replaceChildren(makeIcon(s.open ? 'chevron_left' : 'chevron_right'));
     handle.setAttribute('aria-label', s.open ? 'Collapse sidebar' : 'Show accounts');
     handle.title = s.open ? 'Collapse sidebar (Ctrl+B)' : 'Show accounts (Ctrl+B)';
