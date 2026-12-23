@@ -35,6 +35,7 @@ const leftEdge = createHoverEdge('left', SIDEBAR_VIEW_W);
 
 let win, sidebar, tabbar, toastView, downloadsView, tray;
 let chromeView, chromePopup;
+let lastFocusedContents;
 let appMenuTemplate = [];
 let immersive = false;
 let immersiveTimer;
@@ -150,7 +151,11 @@ function raiseOverlays() {
 
 function makeView(options) {
   const view = new WebContentsView(options);
-  if (customFrame) view.webContents.on('before-input-event', (event, input) => dispatchShortcut(event, input, appMenuTemplate));
+  if (customFrame) {
+    const wc = view.webContents;
+    wc.on('before-input-event', (event, input) => dispatchShortcut(event, input, appMenuTemplate));
+    wc.on('focus', () => { lastFocusedContents = wc; });
+  }
   return view;
 }
 
@@ -291,13 +296,29 @@ function layout() {
   if (tabPrompt) tabPrompt.view.setBounds({ x: 0, y: 0, width: w, height: h });
 }
 
+const browsingContents = () => tabPrompt?.view.webContents || (downloadsOpen && downloadsView.webContents)
+  || historyPanel?.view.webContents || activeWc();
+
+function isVisibleFocusTarget(wc) {
+  if (!wc || wc.isDestroyed()) return false;
+  if (wc === chromeView?.webContents) return !immersive || topOffset + titleHeight > 0;
+  if (wc === tabbar?.webContents) return !immersive || topOffset + topHeight > 0;
+  if (wc === sidebar?.webContents) return sidebarOpen();
+  if (wc === downloadsView?.webContents) return downloadsOpen;
+  return wc === tabPrompt?.view.webContents || wc === historyPanel?.view.webContents || (!historyPanel && wc === activeWc());
+}
+
+function recoverWindowFocus() {
+  if (lastFocusedContents && !isVisibleFocusTarget(lastFocusedContents)) browsingContents()?.focus();
+}
+
 function updateTopOffset(offset) {
   if (topOffset === offset) return;
-  const focusedChrome = offset === -topHeight && (chromeView.webContents.isFocused() || tabbar.webContents.isFocused());
+  const focusedChrome = offset === -topHeight && [chromeView.webContents, tabbar.webContents]
+    .some((wc) => wc.isFocused() || wc === lastFocusedContents);
   topOffset = offset;
   layoutTop();
-  if (focusedChrome && win.isFocused()) (tabPrompt?.view.webContents || (downloadsOpen && downloadsView.webContents)
-    || historyPanel?.view.webContents || activeWc())?.focus();
+  if (focusedChrome && win.isFocused()) browsingContents()?.focus();
 }
 
 function trackImmersiveEdges() {
@@ -375,7 +396,7 @@ function toggleImmersive() {
   raiseOverlays();
   layout();
   if ((immersive && chromeFocused) || (sidebarFocused && !sidebarOpen())) {
-    (tabPrompt?.view.webContents || (downloadsOpen && downloadsView.webContents) || historyPanel?.view.webContents || activeWc())?.focus();
+    browsingContents()?.focus();
   }
   syncEdgeTracking();
   pushState();
@@ -413,11 +434,11 @@ function disposeTab(tabId) {
 
 // The slide itself is a CSS transition inside the sidebar page. Here we only switch the view between
 // full size (open) and pill-only (collapsed), after the slide has finished.
-function setSidebarOpen(open, { focus = true, fromHover = false } = {}) {
+function setSidebarOpen(open, { focus = true, fromHover = false, temporary = false } = {}) {
   if (immersive) {
     immersiveSidebarOpen = open;
     if (!fromHover) {
-      sidebarPinned = open;
+      sidebarPinned = open && (!temporary || sidebarPinned);
       blockLeftUntilExit = !open;
       leftEdge.reset();
     }
@@ -449,13 +470,13 @@ function toggleSidebar() {
 
 function findAccount() {
   closeTabPrompt(false);
-  setSidebarOpen(true);
+  setSidebarOpen(true, { temporary: true });
   sidebar.webContents.send('focus-search');
 }
 
 function focusAddress() {
   closeTabPrompt(false);
-  setSidebarOpen(true);
+  setSidebarOpen(true, { temporary: true });
   sidebar.webContents.send('focus-address');
 }
 
@@ -819,7 +840,7 @@ function closeTabPrompt(restoreFocus = true) {
   if (!win.isDestroyed()) win.contentView.removeChildView(view);
   if (!view.webContents.isDestroyed()) view.webContents.close();
   if (restoreFocus && !win.isDestroyed()) {
-    const target = previousFocus && !previousFocus.isDestroyed() ? previousFocus : historyPanel?.view.webContents || activeWc();
+    const target = isVisibleFocusTarget(previousFocus) ? previousFocus : browsingContents();
     target?.focus();
   }
 }
@@ -1356,6 +1377,7 @@ function createWindow() {
   win.on('maximize', trackBounds);
   win.on('unmaximize', trackBounds);
   for (const event of ['focus', 'blur', 'show', 'hide', 'minimize', 'restore', 'closed']) win.on(event, syncEdgeTracking);
+  if (customFrame) win.on('focus', recoverWindowFocus);
   const closeTransient = () => { closeTabPrompt(false); closeHistory(false); };
   win.on('hide', closeTransient);
   win.on('closed', closeTransient);

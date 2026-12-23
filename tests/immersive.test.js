@@ -108,3 +108,57 @@ test('Ctrl+B works in immersive mode even with hover disabled and restores a col
   assert.ok(sidebar.visible);
   assert.equal(sidebar.bounds.width, 42, 'normal mode restores its collapsed handle');
 });
+
+test('cancelling New Tab never restores focus to the hidden tab strip', windowsOnly, async (t) => {
+  t.after(() => { if (menu('View', 'Immersive mode')?.checked) menu('View', 'Immersive mode').click(); });
+  pointer = { x: -700, y: 41 };
+  menu('View', 'Immersive mode').click();
+  await until(() => chrome().visible && chrome().bounds.y === 0);
+  const tabbar = fake.log.views[2].webContents;
+  tabbar.focus();
+  await fake.handlers['tabs:new']({ sender: tabbar });
+  const popup = fake.log.views.find((v) => v.opts.webPreferences?.preload?.endsWith('new-tab.js'));
+  pointer = { x: -700, y: 500 };
+  await until(() => !chrome().visible);
+  await fake.handlers['tabs:prompt-cancel']({ sender: popup.webContents });
+  assert.equal(fake.log.focused, site().webContents);
+  menu('View', 'Immersive mode').click();
+});
+
+test('reactivating the window gives focus back to content when chrome or a hovered sidebar was hidden', windowsOnly, async (t) => {
+  t.after(() => { if (menu('View', 'Immersive mode')?.checked) menu('View', 'Immersive mode').click(); });
+  menu('Settings', 'Open sidebar when hovering the left edge').click({ checked: true });
+  pointer = { x: -700, y: 41 };
+  menu('View', 'Immersive mode').click();
+  const sidebar = fake.log.views[0];
+  await until(() => chrome().visible && chrome().bounds.y === 0);
+  for (const view of [chrome(), sidebar]) {
+    if (view === sidebar) {
+      pointer = { x: -1099, y: 400 };
+      await until(() => sidebar.visible && sidebar.bounds.width === 330);
+    }
+    view.webContents.focus();
+    view.webContents.emit('focus');
+    fake.log.focused = win().webContents; // the child no longer reports focused on Alt+Tab
+    win().blurred = true;
+    win().emit('blur');
+    pointer = { x: -700, y: 500 };
+    win().blurred = false;
+    win().emit('focus');
+    assert.equal(fake.log.focused, site().webContents);
+  }
+  menu('View', 'Immersive mode').click();
+});
+
+test('Ctrl+L opens the sidebar temporarily and navigation dismisses it', windowsOnly, async (t) => {
+  t.after(() => { if (menu('View', 'Immersive mode')?.checked) menu('View', 'Immersive mode').click(); });
+  pointer = { x: -700, y: 500 };
+  menu('View', 'Immersive mode').click();
+  const sidebar = fake.log.views[0];
+  site().webContents.emit('before-input-event', { type: 'keyDown', key: 'l', control: true });
+  assert.equal(fake.log.focused, sidebar.webContents);
+  await fake.handlers['nav:go']({ sender: sidebar.webContents }, 'example.org');
+  assert.equal(site().webContents.getURL(), 'https://example.org/');
+  await until(() => !sidebar.visible, 'address entry should not pin the sidebar');
+  menu('View', 'Immersive mode').click();
+});
