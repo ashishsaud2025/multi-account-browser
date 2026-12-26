@@ -1,7 +1,9 @@
 const test = require('node:test');
 const assert = require('node:assert/strict');
 const Module = require('node:module');
+const path = require('node:path');
 const { createFakeElectron } = require('./helpers/fake-electron');
+const { loadData } = require('../src/main/store');
 
 const fake = createFakeElectron();
 const windowsOnly = { skip: process.platform !== 'win32' };
@@ -21,6 +23,9 @@ const win = () => fake.log.windows[0];
 const menu = (group, label) => fake.log.menus.at(-1).find((m) => m.label === group)?.submenu.find((m) => m.label === label);
 const chrome = () => fake.log.views.find((v) => v.opts.webPreferences?.preload?.endsWith('window-chrome.js'));
 const site = () => fake.log.views.find((v) => v.opts.webPreferences?.partition);
+const setSidebar = async (open) => {
+  if ((await fake.handlers['accounts:get']()).open !== open) await fake.handlers['sidebar:toggle']();
+};
 const pause = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
 async function until(predicate, note) {
   for (let i = 0; i < 100; i++) {
@@ -70,6 +75,7 @@ test('lifting reduced motion is optional and blur hides the immersive controls',
 });
 
 test('the immersive left edge has no collapsed handle and does not steal focus', windowsOnly, async () => {
+  await setSidebar(true);
   const sidebar = fake.log.views[0];
   const page = site().webContents;
   page.focus();
@@ -95,7 +101,7 @@ test('the immersive left edge has no collapsed handle and does not steal focus',
 test('Ctrl+B works in immersive mode even with hover disabled and restores a collapsed preference', windowsOnly, async () => {
   const sidebar = fake.log.views[0];
   const page = site().webContents;
-  await fake.handlers['sidebar:set'](null, false);
+  await setSidebar(false);
   menu('Settings', 'Open sidebar when hovering the left edge').click({ checked: false });
   pointer = { x: -1099, y: 400 };
   menu('View', 'Immersive mode').click();
@@ -107,8 +113,8 @@ test('Ctrl+B works in immersive mode even with hover disabled and restores a col
   sidebar.webContents.emit('before-input-event', { type: 'keyDown', key: 'b', control: true });
   await until(() => !sidebar.visible, 'keyboard toggle can close the left edge');
   menu('View', 'Immersive mode').click();
-  assert.ok(sidebar.visible);
-  assert.equal(sidebar.bounds.width, 42, 'normal mode restores its collapsed handle');
+  assert.equal(sidebar.visible, false, 'normal mode restores the collapsed edge style');
+  assert.equal(sidebar.bounds.width, 42);
 });
 
 test('cancelling New Tab never restores focus to the hidden tab strip', windowsOnly, async (t) => {
@@ -163,4 +169,54 @@ test('Ctrl+L opens the sidebar temporarily and navigation dismisses it', windows
   assert.equal(site().webContents.getURL(), 'https://example.org/');
   await until(() => !sidebar.visible, 'address entry should not pin the sidebar');
   menu('View', 'Immersive mode').click();
+});
+
+test('normal mode reveals a collapsed sidebar at the left edge without stealing page focus', async () => {
+  const sidebar = fake.log.views[0];
+  const contents = site().webContents;
+  const before = { ...site().bounds };
+  pointer = { x: -700, y: 500 };
+  await setSidebar(false);
+  menu('Settings', 'Open sidebar when hovering the left edge').click({ checked: true });
+  await until(() => !sidebar.visible, 'default Edge hover hides the collapsed view');
+  contents.focus();
+  pointer = { x: -1099, y: 700 }; // near the bottom, well outside the compact handle
+  await until(() => sidebar.visible && sidebar.bounds.width === 330, 'normal mode reveals anywhere on the left edge');
+  assert.equal(fake.log.focused, contents);
+  assert.deepEqual(site().bounds, before);
+  assert.equal(loadData(path.join(fake.userData, 'accounts.json')).settings.sidebarOpen, false);
+  pointer = { x: -700, y: 500 };
+  await until(() => !sidebar.visible, 'the normal sidebar closes on pointer exit');
+
+  menu('Settings', 'Open sidebar when hovering the left edge').click({ checked: false });
+  pointer = { x: -1099, y: 700 };
+  await pause(100);
+  assert.equal(sidebar.visible, false);
+  menu('View', 'Toggle sidebar').click();
+  assert.ok(sidebar.visible);
+  menu('View', 'Toggle sidebar').click();
+  await until(() => !sidebar.visible);
+});
+
+test('the sidebar can save Compact, which restores the handle in both window modes', async () => {
+  const sidebar = fake.log.views[0];
+  const state = () => fake.handlers['accounts:get']();
+  const setStyle = (style, sender = sidebar.webContents) => fake.handlers['sidebar:style']?.({ sender }, style);
+  pointer = { x: -700, y: 500 };
+  assert.equal((await state()).sidebarStyle, 'edge');
+  await setStyle('compact', site().webContents);
+  await setStyle('invalid');
+  assert.equal((await state()).sidebarStyle, 'edge');
+  await setStyle('compact');
+  assert.equal(loadData(path.join(fake.userData, 'accounts.json')).settings.sidebarStyle, 'compact');
+  assert.equal(sidebar.visible, true);
+  assert.equal(sidebar.bounds.width, 42);
+  if (process.platform === 'win32') {
+    menu('View', 'Immersive mode').click();
+    assert.equal(sidebar.visible, true);
+    assert.equal(sidebar.bounds.width, 42);
+    menu('View', 'Immersive mode').click();
+  }
+  await setStyle('edge');
+  assert.equal(sidebar.visible, false);
 });

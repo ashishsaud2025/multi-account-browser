@@ -10,8 +10,10 @@ Not affiliated with, or endorsed by, any website you open with it.
 ## Features
 
 - Separate, persistent session per account
-- Floating sidebar that slides in and out: click the pill on the edge, press `Ctrl+B`, or hover
-  the left edge. Collapsed, only the small pill stays on screen, so the page keeps its full width
+- Floating sidebar: the default **Edge hover** style reveals accounts anywhere along the left
+  edge and hides the handle when closed. Choose **Compact** under **Sidebar style** in the
+  sidebar to restore the small clickable handle. Both styles work with `Ctrl+B` and keep the
+  page full width. **Settings → Open sidebar when hovering the left edge** controls hover.
 - Per-account start page, badge colour, emoji and zoom; drag accounts to reorder
 - Several tabs per account, in a strip across the top and nested under the active account in the
   sidebar. `Ctrl+T` opens the New Tab command bar for a URL or Google search, `Ctrl+W` closes a tab, and
@@ -26,7 +28,7 @@ Not affiliated with, or endorsed by, any website you open with it.
 - Address bar (`Ctrl+L`), back, forward, reload, home
 - **Immersive mode** on Windows (`F11` or **View → Immersive mode**) gives the page the whole
   app window without changing Windows taskbar behavior. Hover at the top to reveal the window
-  controls, menus and tabs, or at the left to reveal accounts if sidebar hover is enabled.
+  controls, menus and tabs. The same sidebar style applies in either window mode.
   `Ctrl+B` toggles the sidebar even when hover is off. Press `F11` again to return to normal.
 - The New Tab command bar suggests recent URLs and past searches from the current account.
   **Settings > Live Google suggestions** is off by default. If you enable it, the app sends
@@ -130,8 +132,8 @@ so adapters may need updating.
 
 Colours, type and spacing live in `src/renderer/shared/theme.css` as CSS variables, with light
 and dark values. Icons are inlined from `src/renderer/shared/icons.js`. The sidebar view is
-transparent and floats over the page; the slide is a CSS transition, and the main process only
-resizes the view between full size and pill-only (see `src/main/config.js`).
+transparent and floats over the page. The sidebar uses a CSS transition and a native view that
+shrinks to its handle in Compact, or becomes invisible when Edge hover is collapsed.
 
 ## Notes
 

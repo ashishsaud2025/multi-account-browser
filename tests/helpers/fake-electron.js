@@ -103,7 +103,7 @@ function createFakeElectron() {
     BrowserWindow, WebContentsView, Menu, Tray,
     nativeImage: { createFromPath: () => ({ isEmpty: () => false }) },
     nativeTheme: { shouldUseDarkColors: false },
-    screen: { getAllDisplays: () => [{ workArea: { x: 0, y: 0, width: 1920, height: 1080 } }] },
+    screen: { getCursorScreenPoint: () => ({ x: 640, y: 400 }), getAllDisplays: () => [{ workArea: { x: 0, y: 0, width: 1920, height: 1080 } }] },
     ipcMain: { handle: (name, fn) => { handlers[name] = fn; } },
     dialog: {
       showMessageBox: async (...a) => { log.dialogs.push(a); return { response: 0 }; },
