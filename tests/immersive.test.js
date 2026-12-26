@@ -78,6 +78,8 @@ test('the immersive left edge has no collapsed handle and does not steal focus',
   assert.equal(sidebar.visible, false);
   pointer = { x: -1099, y: 400 };
   await until(() => sidebar.visible && sidebar.bounds.width === 330, 'left edge reveals the account list');
+  assert.deepEqual(sidebar.bounds, { x: 0, y: 0, width: 330, height: 860 });
+  assert.deepEqual(site().bounds, { x: 0, y: 0, width: 1280, height: 860 });
   assert.equal(fake.log.focused, page);
   sidebar.webContents.focus(); // e.g. the user put focus into the address field
   pointer = { x: -700, y: 500 };
