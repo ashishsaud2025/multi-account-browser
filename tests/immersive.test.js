@@ -220,3 +220,54 @@ test('the sidebar can save Compact, which restores the handle in both window mod
   await setStyle('edge');
   assert.equal(sidebar.visible, false);
 });
+
+test('Compact hover closes on deactivation and cannot replay a stale open from before the mode change', windowsOnly, async () => {
+  const sidebar = fake.log.views[0];
+  const state = () => fake.handlers['accounts:get']();
+  const send = (open, generation) => fake.handlers['sidebar:set']({ sender: sidebar.webContents }, open, generation);
+  await fake.handlers['sidebar:style']({ sender: sidebar.webContents }, 'compact');
+  menu('Settings', 'Open sidebar when hovering the left edge').click({ checked: true });
+  const first = (await state()).sidebarHoverGeneration;
+  await send(true, first);
+  assert.equal((await state()).open, true);
+  win().blurred = true;
+  win().emit('blur');
+  assert.equal((await state()).open, false);
+  await send(true, first);
+  assert.equal((await state()).open, false);
+  win().blurred = false;
+  win().emit('focus');
+  const beforeMode = (await state()).sidebarHoverGeneration;
+  menu('View', 'Immersive mode').click();
+  await send(true, beforeMode);
+  assert.equal((await state()).open, false);
+  await send(true, (await state()).sidebarHoverGeneration);
+  assert.equal((await state()).open, true);
+  menu('View', 'Immersive mode').click();
+});
+
+test('dismissing a hovered Compact sidebar returns focus only if it held focus', async () => {
+  const sidebar = fake.log.views[0];
+  const tabbar = fake.log.views[2].webContents;
+  await fake.handlers['sidebar:style']({ sender: sidebar.webContents }, 'compact');
+  const generation = (await fake.handlers['accounts:get']()).sidebarHoverGeneration;
+  const send = (open) => fake.handlers['sidebar:set']({ sender: sidebar.webContents }, open, generation);
+  await send(true);
+  sidebar.webContents.focus();
+  await send(false);
+  assert.equal(fake.log.focused, site().webContents);
+  await send(true);
+  tabbar.focus();
+  await send(false);
+  assert.equal(fake.log.focused, tabbar);
+});
+
+test('reduced motion removes the hidden Edge view immediately', windowsOnly, async () => {
+  const sidebar = fake.log.views[0];
+  await fake.handlers['sidebar:style']({ sender: sidebar.webContents }, 'edge');
+  fake.log.reducedMotion = true;
+  await setSidebar(true);
+  await setSidebar(false);
+  assert.equal(sidebar.visible, false);
+  fake.log.reducedMotion = false;
+});

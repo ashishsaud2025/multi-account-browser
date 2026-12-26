@@ -8,7 +8,7 @@ contextBridge.exposeInMainWorld('api', {
   remove: (id) => ipcRenderer.invoke('accounts:remove', id),
   reorder: (ids) => ipcRenderer.invoke('accounts:reorder', ids),
   toggleSidebar: () => ipcRenderer.invoke('sidebar:toggle'),
-  setSidebar: (open) => ipcRenderer.invoke('sidebar:set', open),
+  setSidebar: (open, generation) => ipcRenderer.invoke('sidebar:set', open, generation),
   setSidebarStyle: (style) => ipcRenderer.invoke('sidebar:style', style),
   chat: (action) => ipcRenderer.invoke('chat:action', action),
   nav: (action) => ipcRenderer.invoke('nav:action', action),
