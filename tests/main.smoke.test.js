@@ -33,7 +33,8 @@ test('starts with one account on the start page, and builds the menu and tray', 
   const s = await state();
   assert.equal(s.accounts.length, 1);
   assert.equal(s.accounts[0].url, '');
-  assert.equal(s.open, true);
+  assert.equal(s.open, false);
+  assert.equal(sidebarView().visible, false);
   assert.equal(s.tools, false);
 
   const [kind, file, opts] = pageViews()[0].webContents.loaded[0];
@@ -55,7 +56,8 @@ test('every file the main process loads exists', () => {
   }
 });
 
-test('the sidebar starts transparent and full size, floating over a full-width page under the tab strip', () => {
+test('the open sidebar is transparent and full size, floating over a full-width page under the tab strip', async () => {
+  await call('sidebar:toggle');
   assert.equal(sidebarView().background, '#00000000');
   assert.deepEqual(sidebarView().bounds, { x: 0, y: titleHeight, width: 330, height: 860 - titleHeight });
   assert.deepEqual(tabbarView().bounds, { x: 0, y: titleHeight, width: 1280, height: 52 });
@@ -130,13 +132,14 @@ test('chat tools turn on for claude.ai pages', async () => {
 
 test('collapsing the sidebar slides, then shrinks the view to just the pill', async () => {
   active_url_reset();
+  await fake.handlers['sidebar:style']({ sender: sidebarView().webContents }, 'compact');
   await call('sidebar:toggle');
   assert.equal((await state()).open, false);
   assert.equal(sidebarView().bounds.width, 330); // still full size while the CSS slide runs
   await tick(350);
   assert.deepEqual(sidebarView().bounds, { x: 0, y: 374 + titleHeight / 2, width: 42, height: 112 });
 
-  await call('sidebar:set', true);
+  await call('sidebar:toggle');
   assert.deepEqual(sidebarView().bounds, { x: 0, y: titleHeight, width: 330, height: 860 - titleHeight }); // full size again at once
   assert.equal((await state()).open, true);
 });

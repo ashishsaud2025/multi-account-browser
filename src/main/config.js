@@ -28,7 +28,8 @@ module.exports = {
   DEFAULT_SETTINGS: {
     bounds: null,
     maximized: false,
-    sidebarOpen: true,
+    sidebarOpen: false,
+    sidebarStyle: 'edge',
     hoverOpen: true,
     closeToTray: true,
     trayHintShown: false,

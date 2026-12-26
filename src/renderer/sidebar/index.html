@@ -17,7 +17,7 @@
     transition: transform var(--t-drawer) var(--ease-drawer);
   }
   html.closed #shell { transform: translateX(-288px); }
-  html.immersive.closed #handleCol { visibility: hidden; }
+  html.edge.closed #handleCol { visibility: hidden; }
   html:not(.ready) #shell { visibility: hidden; transition: none; }
   @media (prefers-reduced-motion: reduce) {
     #shell { transition: none; }
@@ -160,6 +160,8 @@
   .tool .ico { --s: 15px; color: var(--primary); }
   .tool.wide { grid-column: 1 / -1; justify-content: center; }
   #addBtn { width: 100%; padding: 8px 16px; }
+  .style-row { display: flex; align-items: center; justify-content: space-between; gap: 8px; color: var(--on-surface-variant); }
+  .style-row select { width: auto; padding: 4px 8px; font: inherit; }
 
   #handleCol { display: flex; align-items: center; padding: 0 6px 0 8px; }
   .handle {
@@ -225,6 +227,12 @@
           <button class="tool wide t-label-sm" data-nav="new" title="New chat (Ctrl+N)"><span class="ico" data-icon="add"></span><span>New chat</span></button>
         </div>
       </div>
+      <label class="style-row t-label-sm" for="sidebarStyle">Sidebar style
+        <select class="field" id="sidebarStyle">
+          <option value="edge">Edge hover</option>
+          <option value="compact">Compact</option>
+        </select>
+      </label>
       <div id="addArea"></div>
     </footer>
   </div>
@@ -616,16 +624,17 @@
   $('newTab').onclick = () => api.tabNew();
   document.querySelectorAll('[data-chat]').forEach((b) => { b.onclick = () => api.chat(b.dataset.chat); });
 
+  $('sidebarStyle').onchange = () => api.setSidebarStyle($('sidebarStyle').value);
   handle.onclick = () => { openedByHover = false; api.toggleSidebar(); };
   handle.onmouseenter = () => {
-    if (state.immersive || !state.hoverOpen || state.open) return;
+    if (state.sidebarStyle !== 'compact' || !state.hoverOpen || state.open) return;
     hoverTimer = setTimeout(() => { openedByHover = true; api.setSidebar(true); }, 150);
   };
   handle.onmouseleave = () => clearTimeout(hoverTimer);
   document.documentElement.addEventListener('mouseleave', () => {
     clearTimeout(hoverTimer);
-    if (state.immersive) return;
-    const typing = document.activeElement && document.activeElement.tagName === 'INPUT';
+    if (state.sidebarStyle !== 'compact') return;
+    const typing = document.activeElement?.matches('input, textarea, select');
     if (openedByHover && state.open && !editing && !adding && !typing) {
       openedByHover = false;
       api.setSidebar(false);
@@ -639,8 +648,10 @@
   function apply(s) {
     state = s;
     document.documentElement.classList.toggle('closed', !s.open);
-    document.documentElement.classList.toggle('immersive', Boolean(s.immersive));
-    if (s.immersive) clearTimeout(hoverTimer);
+    const style = s.sidebarStyle === 'compact' ? 'compact' : 'edge';
+    $('sidebarStyle').value = style;
+    document.documentElement.classList.toggle('edge', style === 'edge');
+    if (style === 'edge' || !s.hoverOpen) { clearTimeout(hoverTimer); openedByHover = false; }
     $('chev').replaceChildren(makeIcon(s.open ? 'chevron_left' : 'chevron_right'));
     handle.setAttribute('aria-label', s.open ? 'Collapse sidebar' : 'Show accounts');
     handle.title = s.open ? 'Collapse sidebar (Ctrl+B)' : 'Show accounts (Ctrl+B)';

@@ -45,10 +45,18 @@ test('unknown active account falls back to the first one', () => {
 
 test('older settings files get the new defaults filled in', () => {
   const f = tmp();
-  fs.writeFileSync(f, JSON.stringify({ accounts: [{ id: 'a', name: 'A' }], settings: { hoverOpen: false } }));
+  fs.writeFileSync(f, JSON.stringify({ accounts: [{ id: 'a', name: 'A' }], settings: { hoverOpen: false, sidebarOpen: true } }));
   const s = loadData(f).settings;
   assert.equal(s.hoverOpen, false);
+  assert.equal(s.sidebarOpen, true);
+  assert.equal(s.sidebarStyle, 'edge');
   assert.equal(s.closeToTray, DEFAULT_SETTINGS.closeToTray);
+});
+
+test('invalid sidebar styles fall back to Edge hover', () => {
+  const f = tmp();
+  fs.writeFileSync(f, JSON.stringify({ settings: { sidebarStyle: 'other' } }));
+  assert.equal(loadData(f).settings.sidebarStyle, 'edge');
 });
 
 test('save then load round-trips', () => {

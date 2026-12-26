@@ -37,6 +37,7 @@ function loadData(file) {
 
   const activeId = accounts.some((a) => a.id === raw.activeId) ? raw.activeId : accounts[0].id;
   const settings = { ...DEFAULT_SETTINGS, ...(raw.settings || {}) };
+  if (!['edge', 'compact'].includes(settings.sidebarStyle)) settings.sidebarStyle = DEFAULT_SETTINGS.sidebarStyle;
   return { accounts, activeId, settings };
 }
 
