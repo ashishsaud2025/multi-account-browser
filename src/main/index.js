@@ -274,8 +274,8 @@ function layout() {
   if (!win || win.isDestroyed()) return;
   const [w, h] = win.getContentSize();
   layoutTop(w);
-  // Leave room for the top overlay without moving the sidebar when it slides in.
-  const sidebarY = immersive ? topHeight : titleHeight;
+  // In immersive mode the top controls overlay the full-height sidebar when visible.
+  const sidebarY = immersive ? 0 : titleHeight;
   const sidebarHeight = Math.max(0, h - sidebarY);
   if (sidebarShown) {
     sidebar.setBounds({ x: 0, y: sidebarY, width: SIDEBAR_VIEW_W, height: sidebarHeight });
