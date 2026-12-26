@@ -628,16 +628,17 @@
   handle.onclick = () => { openedByHover = false; api.toggleSidebar(); };
   handle.onmouseenter = () => {
     if (state.sidebarStyle !== 'compact' || !state.hoverOpen || state.open) return;
-    hoverTimer = setTimeout(() => { openedByHover = true; api.setSidebar(true); }, 150);
+    const generation = state.sidebarHoverGeneration;
+    hoverTimer = setTimeout(() => { openedByHover = true; api.setSidebar(true, generation); }, 150);
   };
   handle.onmouseleave = () => clearTimeout(hoverTimer);
   document.documentElement.addEventListener('mouseleave', () => {
     clearTimeout(hoverTimer);
     if (state.sidebarStyle !== 'compact') return;
     const typing = document.activeElement?.matches('input, textarea, select');
-    if (openedByHover && state.open && !editing && !adding && !typing) {
+    if (openedByHover && !editing && !adding && !typing) {
       openedByHover = false;
-      api.setSidebar(false);
+      api.setSidebar(false, state.sidebarHoverGeneration);
     }
   });
 
@@ -646,12 +647,13 @@
   });
 
   function apply(s) {
+    const hoverInvalidated = state.sidebarHoverGeneration !== s.sidebarHoverGeneration;
     state = s;
     document.documentElement.classList.toggle('closed', !s.open);
     const style = s.sidebarStyle === 'compact' ? 'compact' : 'edge';
     $('sidebarStyle').value = style;
     document.documentElement.classList.toggle('edge', style === 'edge');
-    if (style === 'edge' || !s.hoverOpen) { clearTimeout(hoverTimer); openedByHover = false; }
+    if (hoverInvalidated || style === 'edge' || !s.hoverOpen) { clearTimeout(hoverTimer); openedByHover = false; }
     $('chev').replaceChildren(makeIcon(s.open ? 'chevron_left' : 'chevron_right'));
     handle.setAttribute('aria-label', s.open ? 'Collapse sidebar' : 'Show accounts');
     handle.title = s.open ? 'Collapse sidebar (Ctrl+B)' : 'Show accounts (Ctrl+B)';

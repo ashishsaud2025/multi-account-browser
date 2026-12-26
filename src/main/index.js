@@ -45,6 +45,7 @@ let topMotion;
 let topRevealed = false;
 let immersiveSidebarOpen = false;
 let sidebarTransientOpen = false;
+let sidebarHoverGeneration = 0;
 let blockLeftUntilExit = false;
 let tabPrompt;
 let historyPanel;
@@ -72,6 +73,8 @@ const accountById = (id) => accounts.find((a) => a.id === id);
 const manualSidebarOpen = () => immersive ? immersiveSidebarOpen : settings.sidebarOpen;
 const sidebarOpen = () => manualSidebarOpen() || sidebarTransientOpen;
 const edgeSidebar = () => settings.sidebarStyle === 'edge';
+const activeBrowserWindow = () => !win.isDestroyed() && win.isVisible() && !win.isMinimized() && win.isFocused();
+const reducedMotion = () => Boolean(systemPreferences?.getAnimationSettings()?.prefersReducedMotion);
 
 const setupSession = createPermissions({
   partitionOf,
@@ -338,7 +341,7 @@ function trackTopEdge(point, bounds, now) {
   if (revealed !== topRevealed) {
     topRevealed = revealed;
     const to = revealed ? 0 : -topHeight;
-    const reduce = systemPreferences?.getAnimationSettings()?.prefersReducedMotion;
+    const reduce = reducedMotion();
     topMotion = reduce ? null : { from: topOffset, to, start: now };
     if (reduce) updateTopOffset(to);
     if (downloadsOpen) layoutDownloads();
@@ -402,6 +405,7 @@ function toggleImmersive() {
   topEdge.reset();
   leftEdge.reset();
   blockLeftUntilExit = false;
+  sidebarHoverGeneration += 1;
   sidebarTransientOpen = false;
   immersiveSidebarOpen = false;
   clearTimeout(closeTimer);
@@ -449,6 +453,7 @@ function disposeTab(tabId) {
 // full size (open) and pill-only (collapsed), after the slide has finished.
 function setSidebarOpen(open, { focus = true, transient = false, temporary = false } = {}) {
   const wasOpen = sidebarOpen();
+  const oldHoverGeneration = sidebarHoverGeneration;
   if (transient || (immersive && temporary)) {
     sidebarTransientOpen = open && !manualSidebarOpen();
   } else {
@@ -458,6 +463,7 @@ function setSidebarOpen(open, { focus = true, transient = false, temporary = fal
       saveSoon();
     }
     sidebarTransientOpen = false;
+    sidebarHoverGeneration += 1;
     blockLeftUntilExit = !open;
     leftEdge.reset();
   }
@@ -467,6 +473,9 @@ function setSidebarOpen(open, { focus = true, transient = false, temporary = fal
     if (shown) {
       sidebarShown = true;
       layout();
+    } else if (reducedMotion()) {
+      sidebarShown = false;
+      layout();
     } else {
       closeTimer = setTimeout(() => {
         sidebarShown = false;
@@ -474,7 +483,7 @@ function setSidebarOpen(open, { focus = true, transient = false, temporary = fal
       }, SLIDE_MS);
     }
     pushState();
-  }
+  } else if (oldHoverGeneration !== sidebarHoverGeneration) pushSidebar();
   if (focus && shown) sidebar.webContents.focus();
   else if (focus && sidebar.webContents.isFocused()) browsingContents()?.focus();
 }
@@ -482,6 +491,7 @@ function setSidebarOpen(open, { focus = true, transient = false, temporary = fal
 function setSidebarStyle(style) {
   if (!['edge', 'compact'].includes(style) || style === settings.sidebarStyle) return;
   settings.sidebarStyle = style;
+  sidebarHoverGeneration += 1;
   leftEdge.reset();
   blockLeftUntilExit = true;
   if (sidebarTransientOpen) setSidebarOpen(false, { transient: true });
@@ -520,6 +530,7 @@ function stateForSidebar() {
     activeId,
     open: sidebarOpen(),
     sidebarStyle: settings.sidebarStyle,
+    sidebarHoverGeneration,
     immersive,
     hoverOpen: settings.hoverOpen,
     url,
@@ -542,13 +553,15 @@ function stateForTabbar() {
 }
 
 function pushState() {
-  if (sidebar && !sidebar.webContents.isDestroyed()) {
-    sidebar.webContents.send('state', stateForSidebar());
-  }
+  pushSidebar();
   pushTabbar();
   if (historyPanel?.ready) historyPanel.view.webContents.send('history:state', stateForHistory());
   buildMenu();
   rebuildTray();
+}
+
+function pushSidebar() {
+  if (sidebar && !sidebar.webContents.isDestroyed()) sidebar.webContents.send('state', stateForSidebar());
 }
 
 function pushTabbar() {
@@ -1179,6 +1192,7 @@ const menuActions = {
   prevTab: () => { closeTabPrompt(); cycleTab(-1); },
   setHoverOpen: (value) => {
     settings.hoverOpen = value;
+    sidebarHoverGeneration += 1;
     if (!value && sidebarTransientOpen && !sidebar.webContents.isFocused()) setSidebarOpen(false, { focus: false, transient: true });
     save();
     pushState();
@@ -1324,10 +1338,11 @@ ipcMain.handle('downloads:clear', () => downloads.clearFinished());
 ipcMain.handle('downloads:show', (_e, id) => showInFolder(String(id)));
 ipcMain.handle('downloads:folder', () => openDownloadFolder());
 ipcMain.handle('sidebar:toggle', () => toggleSidebar());
-ipcMain.handle('sidebar:set', ({ sender }, open) => {
-  if (sender === sidebar?.webContents && !edgeSidebar() && (!open || settings.hoverOpen)) {
-    setSidebarOpen(Boolean(open), { focus: false, transient: true });
-  }
+ipcMain.handle('sidebar:set', ({ sender }, open, generation) => {
+  if (sender !== sidebar?.webContents || edgeSidebar() || generation !== sidebarHoverGeneration || typeof open !== 'boolean') return;
+  if (open && (!settings.hoverOpen || !activeBrowserWindow())) return;
+  if (!open && !sidebarTransientOpen) return;
+  setSidebarOpen(open, { focus: !open && activeBrowserWindow(), transient: true });
 });
 ipcMain.handle('sidebar:style', ({ sender }, style) => { if (sender === sidebar?.webContents) setSidebarStyle(style); });
 ipcMain.handle('chat:action', (_e, action) => chatAction(action));
@@ -1416,6 +1431,11 @@ function createWindow() {
   win.on('move', trackBounds);
   win.on('maximize', trackBounds);
   win.on('unmaximize', trackBounds);
+  for (const event of ['blur', 'hide', 'minimize']) win.on(event, () => {
+    sidebarHoverGeneration += 1;
+    if (sidebarTransientOpen) setSidebarOpen(false, { focus: false, transient: true });
+    else pushSidebar();
+  });
   for (const event of ['focus', 'blur', 'show', 'hide', 'minimize', 'restore', 'closed']) win.on(event, syncEdgeTracking);
   if (customFrame) win.on('focus', recoverWindowFocus);
   const closeTransient = () => { closeTabPrompt(false); closeHistory(false); };
