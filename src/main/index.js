@@ -37,10 +37,10 @@ let win, sidebar, tabbar, toastView, downloadsView, tray;
 let chromeView, chromePopup;
 let lastFocusedContents;
 let appMenuTemplate = [];
-let immersive = false;
+let immersive = customFrame;
 let immersiveTimer;
 let edgeTrackingInterval;
-let topOffset = 0;
+let topOffset = immersive ? -topHeight : 0;
 let topMotion;
 let topRevealed = false;
 let immersiveSidebarOpen = false;
@@ -321,8 +321,8 @@ function recoverWindowFocus() {
 
 function updateTopOffset(offset) {
   if (topOffset === offset) return;
-  const focusedChrome = offset === -topHeight && [chromeView.webContents, tabbar.webContents]
-    .some((wc) => wc.isFocused() || wc === lastFocusedContents);
+  const focusedChrome = offset === -topHeight && [chromeView?.webContents, tabbar.webContents]
+    .some((wc) => wc && (wc.isFocused() || wc === lastFocusedContents));
   topOffset = offset;
   layoutTop();
   if (focusedChrome && win.isFocused()) browsingContents()?.focus();
@@ -1371,7 +1371,7 @@ function createWindow() {
   }
   if (settings.maximized) win.maximize();
 
-  sidebarShown = settings.sidebarOpen;
+  sidebarShown = sidebarOpen();
 
   sidebar = makeView({
     webPreferences: {
@@ -1457,7 +1457,7 @@ function createWindow() {
     }
   });
 
-  showActive(!settings.sidebarOpen); // sidebar open on start: don't steal focus
+  showActive(!sidebarOpen()); // sidebar open on start: don't steal focus
   if (customFrame) {
     chromeView = makeView({ webPreferences: { preload: preload('window-chrome.js'), contextIsolation: true, nodeIntegration: false } });
     raiseOverlays();

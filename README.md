@@ -26,10 +26,10 @@ Not affiliated with, or endorsed by, any website you open with it.
   file. The folder can be changed, or you can be asked each time (Settings menu). Finished
   downloads are remembered between runs
 - Address bar (`Ctrl+L`), back, forward, reload, home
-- **Immersive mode** on Windows (`F11` or **View → Immersive mode**) gives the page the whole
-  app window without changing Windows taskbar behavior. Hover at the top to reveal the window
-  controls, menus and tabs. The same sidebar style applies in either window mode.
-  `Ctrl+B` toggles the sidebar even when hover is off. Press `F11` again to return to normal.
+- On Windows, the app starts in **Immersive mode**: the page fills the app window without
+  changing Windows taskbar behavior. Hover at the top to reveal the window controls, menus
+  and tabs. Press `F11` (or choose **View → Immersive mode**) to toggle always-visible controls.
+  The same sidebar style applies in either mode, and `Ctrl+B` works even when hover is off.
 - The New Tab command bar suggests recent URLs and past searches from the current account.
   **Settings > Live Google suggestions** is off by default. If you enable it, the app sends
   eligible partial searches to Google before Enter, without your account's cookies.

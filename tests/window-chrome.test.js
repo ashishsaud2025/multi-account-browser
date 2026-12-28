@@ -18,6 +18,7 @@ const site = () => fake.log.views.find((v) => v.opts.webPreferences?.partition);
 const send = (event, ...args) => fake.handlers[`chrome:${event}`]?.({ sender: chrome()?.webContents }, ...args);
 
 test('custom window controls reserve space and use the window tray policy', windowsOnly, async () => {
+  site().webContents.emit('before-input-event', { type: 'keyDown', key: 'F11' });
   assert.equal(win().opts.frame, false);
   assert.equal(chrome().bounds.height, 36);
   assert.equal(site().bounds.y, 88);

@@ -28,10 +28,11 @@ test.before(async () => {
 });
 test.after(() => { Module._load = originalLoad; });
 
-test('the tab strip sits across the top and the page starts below it', async () => {
-  const titleHeight = process.platform === 'win32' ? 36 : 0;
-  assert.deepEqual(tabbar().bounds, { x: 0, y: titleHeight, width: 1280, height: 52 });
-  assert.equal(pages()[0].bounds.y, 52 + titleHeight);
+test('the tab strip is ready at startup and Windows starts with it hidden', async () => {
+  const topHover = process.platform === 'win32';
+  assert.equal(tabbar().bounds.height, 52);
+  assert.equal(tabbar().visible, !topHover);
+  assert.equal(pages()[0].bounds.y, topHover ? 0 : 52);
   const s = await tabsState();
   assert.equal(s.tabs.length, 1);
   assert.equal(s.activeTab, s.tabs[0].id);

@@ -37,8 +37,8 @@ test('Ctrl+H and the tab strip toggle History without creating a site tab', asyn
   item.click();
   assert.equal((await tabs()).tabs.length, 1);
   assert.equal((await tabs()).historyOpen, true);
-  const titleHeight = process.platform === 'win32' ? 36 : 0;
-  assert.deepEqual(panel().bounds, { x: 0, y: 52 + titleHeight, width: 1280, height: 808 - titleHeight });
+  const pageTop = process.platform === 'win32' ? 0 : 52;
+  assert.deepEqual(panel().bounds, { x: 0, y: pageTop, width: 1280, height: 860 - pageTop });
   assert.equal((await history('get')).account.name, 'Work Test');
   assert.deepEqual(new Set(titles(await history('get'))), new Set(['fresh', 'fresh search', 'older', 'older search']));
   await invoke('history:toggle', fake.log.views[2].webContents);

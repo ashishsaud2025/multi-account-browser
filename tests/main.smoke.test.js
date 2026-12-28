@@ -56,7 +56,8 @@ test('every file the main process loads exists', () => {
   }
 });
 
-test('the open sidebar is transparent and full size, floating over a full-width page under the tab strip', async () => {
+test('the open sidebar floats over a full-width page under the fixed controls in normal mode', async () => {
+  if (titleHeight) fake.log.menus.at(-1).find((m) => m.label === 'View').submenu.find((m) => m.label === 'Immersive mode').click();
   await call('sidebar:toggle');
   assert.equal(sidebarView().background, '#00000000');
   assert.deepEqual(sidebarView().bounds, { x: 0, y: titleHeight, width: 330, height: 860 - titleHeight });

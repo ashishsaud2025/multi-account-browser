@@ -46,6 +46,7 @@ test('the downloads list exists but is not on screen until asked for', () => {
 });
 
 test('Ctrl+J opens it under the tab strip at the right edge, on top, and gives it focus', async () => {
+  if (process.platform === 'win32') menuItem('View', 'Immersive mode').click();
   assert.equal(menuItem('View', 'Downloads').accelerator, 'CmdOrCtrl+J');
   menuItem('View', 'Downloads').click();
   assert.ok(win().children.includes(popover()));

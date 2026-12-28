@@ -35,6 +35,16 @@ async function until(predicate, note) {
   assert.fail(note);
 }
 
+test('Windows starts with top-edge hover and F11 can show fixed controls', windowsOnly, () => {
+  assert.equal(menu('View', 'Immersive mode')?.checked, true);
+  assert.equal(chrome().visible, false);
+  assert.deepEqual(site().bounds, { x: 0, y: 0, width: 1280, height: 860 });
+  assert.equal(win().isFullScreen(), false);
+  assert.equal(site().webContents.emit('before-input-event', { type: 'keyDown', key: 'F11' }), true);
+  assert.equal(chrome().visible, true);
+  assert.equal(site().bounds.y, 88);
+});
+
 test('F11 changes chrome layout without replacing the site or entering native fullscreen', windowsOnly, async () => {
   assert.equal(menu('View', 'Immersive mode')?.accelerator, 'F11');
   const before = site();
