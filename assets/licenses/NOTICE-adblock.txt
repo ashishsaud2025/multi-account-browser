@@ -1,0 +1,12 @@
+EasyList
+The EasyList authors (https://easylist.to/)
+Unmodified filter list from https://easylist.to/easylist/easylist.txt
+Distributed under Creative Commons Attribution-ShareAlike 3.0 Unported:
+https://creativecommons.org/licenses/by-sa/3.0/
+Upstream licensing details: https://easylist.to/pages/licence.html
+
+Ghostery Adblocker
+Copyright (c) 2017-present Ghostery GmbH.
+Licensed under the Mozilla Public License 2.0: https://mozilla.org/MPL/2.0/
+Source for the bundled version (2.20.3):
+https://github.com/ghostery/adblocker/tree/6f0610bf5eec1f31c4975ce0e707cdf47023e5b5

@@ -26,6 +26,8 @@ Not affiliated with, or endorsed by, any website you open with it.
   file. The folder can be changed, or you can be asked each time (Settings menu). Finished
   downloads are remembered between runs
 - Address bar (`Ctrl+L`), back, forward, reload, home
+- Ad blocking is on by default in every account and uses the bundled EasyList filters. Turn it
+  off in **Settings → Block ads** and reload the page if a site needs it.
 - On Windows, the app starts in **Immersive mode**: the page fills the app window without
   changing Windows taskbar behavior. Hover at the top to reveal the window controls, menus
   and tabs. Press `F11` (or choose **View → Immersive mode**) to toggle always-visible controls.

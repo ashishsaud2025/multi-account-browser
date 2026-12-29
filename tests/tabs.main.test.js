@@ -362,3 +362,74 @@ test('a deleting account cannot receive a new tab while its session is being cle
     await deleting;
   }
 });
+
+test('the page context menu opens a link beside its source tab in the same account', async () => {
+  await call('accounts:add', 'Context menu', 'https://example.com/');
+  const source = visible()[0];
+  source.webContents.emit('did-navigate', 'https://example.com/', 200);
+  const before = await tabsState();
+  const url = 'https://example.org/article';
+  source.webContents.emit('context-menu', { linkURL: url, editFlags: {} });
+  const popup = fake.log.popup;
+  assert.ok(popup, 'right-click opens a menu');
+  popup.menu.find((item) => item.label === 'Open link in new tab').click();
+
+  const after = await tabsState();
+  assert.equal(after.account.id, before.account.id);
+  assert.equal(after.activeTab, before.activeTab);
+  assert.deepEqual(after.tabs.map((tab) => tab.url), ['https://example.com/', url]);
+  const destination = pages().find((page) => page.webContents.getURL() === url);
+  assert.equal(destination.opts.webPreferences.partition, source.opts.webPreferences.partition);
+});
+
+test('the page context menu can copy a link without offering to open a non-web address', async () => {
+  await call('nav:go', 'https://example.com/');
+  const wc = visible()[0].webContents;
+  const original = fake.electron.clipboard.writeText;
+  let copied;
+  fake.electron.clipboard.writeText = (text) => { copied = text; };
+  try {
+    wc.emit('context-menu', { linkURL: 'mailto:person@example.org', editFlags: {} });
+    const menu = fake.log.popup.menu;
+    assert.equal(menu.some((item) => item.label === 'Open link in new tab'), false);
+    menu.find((item) => item.label === 'Copy link address').click();
+    assert.equal(copied, 'mailto:person@example.org');
+  } finally {
+    fake.electron.clipboard.writeText = original;
+  }
+});
+
+test('the page context menu offers editing commands based on the clicked field', async () => {
+  await call('nav:go', 'https://example.com/');
+  const wc = visible()[0].webContents;
+  const commands = [];
+  wc.copy = () => commands.push('copy');
+  wc.paste = () => commands.push('paste');
+
+  wc.emit('context-menu', { selectionText: 'Selected text', editFlags: { canCopy: true } });
+  assert.deepEqual(fake.log.popup.menu.map((item) => item.label), ['Copy']);
+  fake.log.popup.menu[0].click();
+
+  wc.emit('context-menu', { isEditable: true, editFlags: { canPaste: true } });
+  const menu = fake.log.popup.menu;
+  assert.deepEqual(menu.map(({ label, enabled }) => [label, enabled]), [['Cut', false], ['Copy', false], ['Paste', true]]);
+  menu.find((item) => item.label === 'Paste').click();
+  assert.deepEqual(commands, ['copy', 'paste']);
+});
+
+test('the page context menu ignores hidden tabs and the local start page', async () => {
+  await call('nav:go', 'https://example.com/');
+  const shown = visible()[0].webContents;
+  const url = 'https://example.org/background';
+  shown.openHandler({ url, disposition: 'background-tab' });
+  const hidden = pages().find((page) => !page.visible && page.webContents.getURL() === url);
+  const previousPopup = fake.log.popup;
+  const params = { linkURL: 'https://example.org/', editFlags: {} };
+  hidden.webContents.emit('context-menu', params);
+  assert.equal(fake.log.popup, previousPopup);
+
+  await call('accounts:add', 'Local start page', '');
+  assert.notEqual(visible()[0].webContents, shown);
+  visible()[0].webContents.emit('context-menu', params);
+  assert.equal(fake.log.popup, previousPopup);
+});

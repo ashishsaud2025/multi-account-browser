@@ -96,6 +96,12 @@ function buildAppMenuTemplate(ctx) {
           checked: settings.googleSuggestions === true,
           click: (item) => a.setGoogleSuggestions(item.checked),
         },
+        {
+          label: 'Block ads',
+          type: 'checkbox',
+          checked: settings.blockAds !== false,
+          click: (item) => a.setBlockAds(item.checked),
+        },
         { type: 'separator' },
         { label: 'Quit', accelerator: 'CmdOrCtrl+Q', click: a.quit },
       ],

@@ -21,6 +21,7 @@ const { createPermissions } = require('./permissions');
 const { readFullChat, asText, asMarkdown, lastReply, safeName } = require('./chat');
 const { buildAppMenuTemplate, buildTrayTemplate } = require('./menu');
 const { createDownloads } = require('./downloads');
+const { createAdBlocker } = require('./adblock');
 const { createRecentUrls } = require('./recent-urls');
 const { createPastSearches } = require('./past-searches');
 const { createGoogleSuggestions } = require('./google-suggestions');
@@ -53,11 +54,15 @@ let recentUrls, pastSearches;
 let downloads;               // the download manager, created once the app is ready
 let downloadsOpen = false;   // is the downloads list showing?
 let downloadsBlurAt = 0;     // when it last closed because it lost focus (see toggleDownloads)
-const downloadsHooked = new Set(); // account ids whose session already reports downloads
+const sessionsHooked = new Set();
 let accounts = [];
 let activeId = null;
 let settings = { ...DEFAULT_SETTINGS };
 const googleSuggestions = createGoogleSuggestions({ enabled: () => settings.googleSuggestions === true });
+const attachAdBlocker = createAdBlocker({
+  filterFile: asset('adblock', 'easylist.txt'),
+  enabled: () => settings.blockAds !== false,
+});
 const tabViews = new Map(); // tab id -> WebContentsView (created the first time a tab is shown)
 const loadingTabs = new Set(); // tab ids whose page is loading right now (not saved)
 let sidebarShown = true; // true while the sidebar view is full size (open, or sliding shut)
@@ -182,9 +187,11 @@ function syncTab(tab, wc) {
 function ensureTabView(acc, tab) {
   if (tabViews.has(tab.id)) return tabViews.get(tab.id);
   setupSession(acc.id);
-  if (!downloadsHooked.has(acc.id)) {
-    downloadsHooked.add(acc.id);
-    downloads.attach(session.fromPartition(partitionOf(acc.id)), acc.id);
+  if (!sessionsHooked.has(acc.id)) {
+    const accountSession = session.fromPartition(partitionOf(acc.id));
+    downloads.attach(accountSession, acc.id);
+    attachAdBlocker(accountSession);
+    sessionsHooked.add(acc.id);
   }
 
   const view = makeView({
@@ -214,6 +221,31 @@ function ensureTabView(acc, tab) {
     }
     openTab(acc.id, url, { activate: disposition !== 'background-tab', after: tab.id });
     return { action: 'deny' };
+  });
+
+  wc.on('context-menu', (_event, { linkURL, isEditable, selectionText, editFlags, menuSourceType }) => {
+    const pageURL = wc.getURL();
+    const isCurrentPage = () => isActive() && !historyPanel && !tabPrompt &&
+      !win.isDestroyed() && !wc.isDestroyed() && wc.getURL() === pageURL;
+    if (!isHttp(pageURL) || !isCurrentPage()) return;
+
+    const items = [];
+    const add = (label, action, enabled = true) => {
+      items.push({ label, enabled, click: () => { if (isCurrentPage()) action(); } });
+    };
+
+    if (isHttp(linkURL)) {
+      add('Open link in new tab', () => openTab(acc.id, linkURL, { after: tab.id, activate: false }));
+    }
+    if (linkURL) add('Copy link address', () => clipboard.writeText(linkURL));
+
+    const canCopySelection = selectionText && editFlags.canCopy;
+    if (items.length && (isEditable || canCopySelection)) items.push({ type: 'separator' });
+    if (isEditable) add('Cut', () => wc.cut(), editFlags.canCut === true);
+    if (isEditable || canCopySelection) add('Copy', () => wc.copy(), editFlags.canCopy === true);
+    if (isEditable) add('Paste', () => wc.paste(), editFlags.canPaste === true);
+
+    if (items.length) Menu.buildFromTemplate(items).popup({ window: win, sourceType: menuSourceType });
   });
 
   // Clicking into the page tucks the sidebar away
@@ -1186,6 +1218,12 @@ const menuActions = {
   setAskDownload,
   chooseDownloadFolder,
   setGoogleSuggestions,
+  setBlockAds: (value) => {
+    settings.blockAds = value === true;
+    save();
+    buildMenu();
+    toast('Reload the page to apply the ad blocking change.', 'info');
+  },
   newTab,
   closeTab: () => (tabPrompt ? closeTabPrompt() : historyPanel ? closeHistory() : closeTab()),
   nextTab: () => { closeTabPrompt(); cycleTab(1); },

@@ -83,6 +83,33 @@ test('only the active account page is visible', async () => {
   pageViews().forEach((v, i) => assert.equal(v.visible, i === activeIndex));
 });
 
+test('ad blocking starts on in each account and can be turned off from Settings', async () => {
+  const sessions = (await state()).accounts.map(({ id }) => fake.sessions.get(`persist:acc-${id}`));
+  const setting = () => fake.log.menus.at(-1).find((m) => m.label === 'Settings')
+    .submenu.find((m) => m.label === 'Block ads');
+  const ad = 'https://pagead2.googlesyndication.com/pagead/js/adsbygoogle.js';
+  const request = (session, url, resourceType = 'script') => {
+    let response;
+    session.webRequest.beforeRequest({ url, resourceType, referrer: 'https://example.com/' }, (value) => { response = value; });
+    return response;
+  };
+
+  assert.equal(setting()?.checked, true, 'blocking defaults to on');
+  for (const session of sessions) {
+    assert.equal(request(session, ad).cancel, true);
+    assert.notEqual(request(session, ad, 'mainFrame').cancel, true);
+    assert.notEqual(request(session, 'https://example.com/app.js').cancel, true);
+  }
+
+  setting().click({ checked: false });
+  assert.equal(setting().checked, false);
+  assert.equal(JSON.parse(fs.readFileSync(path.join(fake.userData, 'accounts.json'), 'utf8')).settings.blockAds, false);
+  for (const session of sessions) assert.notEqual(request(session, ad).cancel, true);
+
+  setting().click({ checked: true });
+  for (const session of sessions) assert.equal(request(session, ad).cancel, true);
+});
+
 test('editing changes name, colour, emoji and start page; bad pages are ignored', async () => {
   const id = (await state()).accounts[1].id;
   await call('accounts:update', id, { name: 'Work 2', color: '#1D4ED8', emoji: '🙂🙂', url: 'example.org' });

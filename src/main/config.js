@@ -36,6 +36,7 @@ module.exports = {
     askDownloadLocation: false, // false: save straight to the download folder
     downloadDir: '',            // '' means the system Downloads folder
     googleSuggestions: false,  // opt in before sending partial queries to Google
+    blockAds: true,
   },
 
   asset: (...parts) => path.join(ROOT, 'assets', ...parts),

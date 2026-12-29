@@ -119,6 +119,7 @@ function createFakeElectron() {
             clearStorageData() { this.cleared = true; return Promise.resolve(); },
             on(name, fn) { (this.listeners[name] ||= []).push(fn); },
             downloadURL(url) { this.downloaded.push(url); },
+            webRequest: { onBeforeRequest(_filter, listener) { this.beforeRequest = listener; } },
           });
         }
         return sessions.get(p);
